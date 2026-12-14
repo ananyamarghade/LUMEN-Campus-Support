@@ -113,7 +113,7 @@ def evaluate_completed_actions_recovery(
         dev_now = sum(after_devs[-min_post:]) / min_post
         if dev_before <= min_dev_before:
             item.recovery_status = "FLAT"
-            item.recovery_label = "Your trend since you did this remains steady within your baseline."
+            item.recovery_label = "Your trend since you did this remains steady within your usual range."
             consecutive_flat += 1
             continue
 

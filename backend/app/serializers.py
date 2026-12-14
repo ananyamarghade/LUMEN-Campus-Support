@@ -205,24 +205,24 @@ def build_home_payload(db: Session, student: Student) -> dict[str, Any]:
 
     if not integrations:
         headline = "No academic data source is connected yet."
-        summary = "Connect Campus LMS or upload a CSV export in Integrations to build your personal baseline."
+        summary = "Connect Campus LMS or upload a CSV export in Integrations to build your usual range."
         state = "NO_SOURCE"
     elif not f_serialized:
-        headline = "Collecting your baseline signals."
-        summary = "Sync an integration to compute your personal baseline bands."
+        headline = "Collecting your early coursework records."
+        summary = "Sync an integration to compute your usual range."
         state = "INSUFFICIENT_EVIDENCE"
     elif f_serialized["state"] == "HEALTHY":
         headline = f_serialized["summary_text"]
-        summary = "All tracked signals sit inside your personal baseline bands."
+        summary = "All tracked coursework and attendance sit inside your usual range."
         state = "HEALTHY"
     elif f_serialized["state"] == "INSUFFICIENT_EVIDENCE":
-        headline = "Building your personal baseline."
+        headline = "Building your usual range."
         summary = f_serialized["summary_text"]
         state = "INSUFFICIENT_EVIDENCE"
     else:
         cname = f_serialized["course_name"]
         since_part = f" since {f_serialized['onset_label']}" if f_serialized["onset_label"] else ""
-        pat_label = f_serialized["primary_label"] or "Signal shift"
+        pat_label = f_serialized["primary_label"] or "Coursework change"
         headline = f"{pat_label} in {cname}{since_part} ({f_serialized['strength_label']})."
         summary = f_serialized["summary_text"]
         state = f_serialized["state"]

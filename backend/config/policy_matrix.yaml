@@ -148,6 +148,26 @@ endpoints:
     method: "DELETE"
     path: "/v1/wellbeing/requests/{request_id}/capsule"
     roles: ["student"]
+  wellbeing_requests_batch:
+    method: "POST"
+    path: "/v1/wellbeing/requests/batch"
+    roles: ["student"]
+  wellbeing_request_closure:
+    method: "POST"
+    path: "/v1/wellbeing/requests/{request_id}/closure"
+    roles: ["student"]
+  wellbeing_urgent_create:
+    method: "POST"
+    path: "/v1/wellbeing/urgent"
+    roles: ["student"]
+  wellbeing_urgent_list:
+    method: "GET"
+    path: "/v1/wellbeing/urgent"
+    roles: ["student"]
+  wellbeing_ui_config:
+    method: "GET"
+    path: "/v1/config/ui"
+    roles: ["student"]
   wellbeing_directory:
     method: "GET"
     path: "/v1/wellbeing/directory"

@@ -29,7 +29,7 @@ export function AcademicHealthPage({ refreshSignal }: AcademicHealthPageProps) {
         setSliderVal(Math.round(res.runway.target_pct));
       }
     } catch (err) {
-      setErrorText(err instanceof Error ? err.message : "Unable to load Academic Health signals right now.");
+      setErrorText(err instanceof Error ? err.message : "Unable to load Academic Health trends right now.");
     } finally {
       setLoading(false);
     }
@@ -73,7 +73,7 @@ export function AcademicHealthPage({ refreshSignal }: AcademicHealthPageProps) {
   if (!data) {
     return (
       <ErrorStateCard
-        title="Unable to load Academic Health signals"
+        title="Unable to load Academic Health trends"
         message={errorText || "Check that LUMEN backend services are running and retry."}
         onRetry={loadData}
       />
@@ -86,7 +86,7 @@ export function AcademicHealthPage({ refreshSignal }: AcademicHealthPageProps) {
     <div className="space-y-6">
       <header>
         <p className="text-xs font-semibold uppercase tracking-wider text-infoTone mb-1">
-          Signal Analysis and What-If Planning
+          Course Patterns and What-If Planning
         </p>
         <h1 className="text-2xl font-bold text-deep">Academic Health</h1>
       </header>
@@ -99,8 +99,8 @@ export function AcademicHealthPage({ refreshSignal }: AcademicHealthPageProps) {
                 {finding.primary_label
                   ? `${finding.primary_label}${finding.course_id ? ` — ${finding.course_name}` : ""}`
                   : finding.state === "HEALTHY"
-                    ? "All Signals Inside Your Usual Range"
-                    : "Baseline Status"}
+                    ? "All Courses Inside Your Usual Range"
+                    : "Current Overview"}
               </h2>
               <p className="text-sm text-ink/85 mt-1">{finding.summary_text}</p>
             </div>
@@ -109,8 +109,8 @@ export function AcademicHealthPage({ refreshSignal }: AcademicHealthPageProps) {
                 tone={finding.state === "HEALTHY" ? "green" : finding.state === "AMBIGUOUS" ? "blue" : "amber"}
                 label={
                   finding.state === "HEALTHY"
-                    ? "Inside baseline"
-                    : `${finding.state} · ${finding.strength_label}`
+                    ? "Inside usual range"
+                    : `${finding.state === "AMBIGUOUS" ? "Needs context" : "Changed"} · ${finding.strength_label}`
                 }
                 iconKind={finding.state === "HEALTHY" ? "check" : "compound"}
               />
@@ -120,12 +120,11 @@ export function AcademicHealthPage({ refreshSignal }: AcademicHealthPageProps) {
           {finding.ranked_patterns.length > 0 && (
             <div>
               <div className="text-xs font-semibold uppercase tracking-wider text-[#4A606D] mb-2">
-                Ranked Explanations
+                Possible Explanations
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 {finding.ranked_patterns.map((rp) => (
                   <div key={rp.pattern} className="rounded-lg border border-line bg-paper p-3">
-                    <div className="text-xs font-semibold text-infoTone">{rp.pattern}</div>
                     <div className="text-sm font-semibold text-deep mt-0.5">{rp.label}</div>
                     <div className="text-xs text-[#4A606D] mt-1">Strength: {rp.strength_label}</div>
                   </div>
@@ -277,7 +276,7 @@ export function AcademicHealthPage({ refreshSignal }: AcademicHealthPageProps) {
                   </div>
                 </div>
                 <div className="rounded-md bg-surface border border-line p-3">
-                  <div className="text-[#4A606D]">Usual baseline band</div>
+                  <div className="text-[#4A606D]">Your usual range</div>
                   <div className="text-base font-bold text-deep tabular-nums mt-0.5">
                     {runway.baseline_band.low_pct}% – {runway.baseline_band.high_pct}%
                   </div>
@@ -331,11 +330,11 @@ export function AcademicHealthPage({ refreshSignal }: AcademicHealthPageProps) {
 
       <section aria-labelledby="courses-heading" className="space-y-4">
         <h2 id="courses-heading" className="text-lg font-semibold text-deep">
-          Course Signal Bands
+          Course Patterns Against Your Usual Range
         </h2>
         {data.courses.length === 0 ? (
           <div className="rounded-xl bg-surface border border-line p-6 text-sm text-[#4A606D]">
-            No courses synced yet. Connect a data source in Integrations to populate your course bands.
+            No courses synced yet. Connect a data source in Integrations to populate your course trends.
           </div>
         ) : (
           data.courses.map((course) => (

@@ -11,6 +11,8 @@ import type {
   ProgressPayload,
   RunwayData,
   SupportRequestData,
+  UiConfigPayload,
+  UrgentRequestRecord,
   WellbeingHomePayload,
 } from "./types";
 
@@ -181,6 +183,7 @@ export const api = {
     ),
   advanceDemoClock: () => requestJson("/v1/demo/advance", { method: "POST" }, false),
   resetDemo: () => requestJson("/v1/demo/reset", { method: "POST" }, false),
+  getUiConfig: () => requestJson<UiConfigPayload>("/v1/config/ui"),
   getWellbeingHome: () => requestJson<WellbeingHomePayload>("/v1/wellbeing/home"),
   submitCheckin: (body: {
     stress: number | null;
@@ -188,6 +191,7 @@ export const api = {
     connection: number | null;
     routine?: number | null;
     financial_strain?: number | null;
+    help_topic?: string | null;
     wants_support: boolean;
     note?: string;
   }) =>
@@ -215,6 +219,35 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  createBatchSupportRequests: (body: {
+    departments: string[];
+    category?: string;
+    attach_capsule: boolean;
+    capsule_sections: string[];
+    detail: string;
+  }) =>
+    requestJson<{ capsule_id: string | null; requests: SupportRequestData[] }>(
+      "/v1/wellbeing/requests/batch",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    ),
+  submitRequestClosure: (requestId: string, answer: "yes" | "partly" | "no") =>
+    requestJson<SupportRequestData>(`/v1/wellbeing/requests/${requestId}/closure`, {
+      method: "POST",
+      body: JSON.stringify({ answer }),
+    }),
+  createUrgentRequest: () =>
+    requestJson<
+      UrgentRequestRecord & {
+        not_monitored_notice: string;
+        emergency_steps: string[];
+        helplines: HelplinesPayload["helplines"];
+      }
+    >("/v1/wellbeing/urgent", { method: "POST" }),
+  listUrgentRequests: () =>
+    requestJson<{ urgent_requests: UrgentRequestRecord[] }>("/v1/wellbeing/urgent"),
   sendRequestFollowup: (requestId: string) =>
     requestJson<SupportRequestData>(`/v1/wellbeing/requests/${requestId}/followup`, {
       method: "POST",

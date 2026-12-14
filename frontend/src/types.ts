@@ -322,6 +322,69 @@ export interface WellbeingCheckinRow {
   source: "Demo history" | "Your check-in" | "Student Services desk" | "Imported file";
 }
 
+export interface YourOptionDesk {
+  id: string;
+  department: string;
+  name: string;
+  purpose: string;
+  hours: string;
+  location: string;
+  category: string;
+  open_now: boolean;
+  why_seeing_this: string;
+}
+
+export interface OfficerReviewNotice {
+  id: string;
+  status: string;
+  trigger_source: string;
+  notice: string;
+  target_desk: string | null;
+  case_number: string | null;
+  assigned_owner: string | null;
+  created_at: string;
+}
+
+export interface UrgentRequestRecord {
+  id: string;
+  status: string;
+  created_at: string;
+  acknowledged_at: string | null;
+  acknowledged_by: string | null;
+  action_note: string | null;
+  acknowledgement_label: string;
+}
+
+export interface JourneyStepData {
+  key: string;
+  label: string;
+  completed: boolean;
+  current: boolean;
+  days: number;
+  exceeded_typical: boolean;
+}
+
+export interface UiConfigPayload {
+  checkin_scales: Record<string, { label: string; low_label: string; high_label: string; values: number[] }>;
+  help_topic_options: { key: string; label: string }[];
+  capsule_sections: { key: string; label: string; default_checked: boolean; wellbeing_only: boolean }[];
+  consent_scopes?: { scope: string; label: string; default_on: boolean; description: string }[];
+  integration_scopes: { id: string; label: string }[];
+  journey_steps: { key: string; label: string }[];
+  closure_options: { question: string; choices: { key: string; label: string }[] };
+  tour_steps: { step: number; title: string; body: string }[];
+  allowed_sources: string[];
+  defaults: {
+    capsule_title: string;
+    capsule_expires_hours: number;
+    capsule_view_limit: number;
+    capsule_max_expires_hours: number;
+  };
+  desks: CampusDeskData[];
+  student_messages: Record<string, string>;
+  helpline_notice: string;
+}
+
 export interface WellbeingHomePayload {
   adaptive_form: AdaptiveFormSpec;
   what_we_noticed: {
@@ -351,6 +414,11 @@ export interface WellbeingHomePayload {
     department: string;
     label: string;
   } | null;
+  latest_help_topic?: string | null;
+  your_options?: YourOptionDesk[];
+  officer_reviews?: OfficerReviewNotice[];
+  urgent_requests?: UrgentRequestRecord[];
+  series?: Record<string, { week_start: string; value: number; baseline_mu: number; baseline_sigma: number; in_alarm: boolean }[]>;
   recent_checkins: WellbeingCheckinRow[];
   helpline_notice: string;
 }
@@ -370,12 +438,20 @@ export interface SupportRequestData {
   department: string;
   category: string;
   status: string;
+  assignee?: string;
+  followup_due_at?: string | null;
   created_at: string;
   first_response_at: string | null;
   reply_status: string;
   days_open: number;
   redirected_count: number;
   typical_first_response_days: number | null;
+  journey_steps?: JourneyStepData[];
+  closure_pending?: boolean;
+  closure_answer?: string | null;
+  closure_outcome?: string | null;
+  closure_prompt?: string;
+  closure_choices?: { key: string; label: string }[];
   capsule_id: string | null;
   capsule_sections: string[];
   capsule_access_log: CapsuleAccessEntry[];
@@ -383,6 +459,12 @@ export interface SupportRequestData {
   next_followup_at: string | null;
   source: string;
   events: SupportRequestEventData[];
+}
+
+export interface UrgentCreateResponse extends UrgentRequestRecord {
+  not_monitored_notice: string;
+  emergency_steps: string[];
+  helplines: HelplinesPayload["helplines"];
 }
 
 export interface CampusDeskData {
@@ -393,6 +475,8 @@ export interface CampusDeskData {
   location: string;
   hours: string;
   description: string;
+  purpose?: string;
+  categories?: { key: string; label: string }[];
   recommended: boolean;
   open_now: boolean;
   typical_first_response_days: number | null;
@@ -414,8 +498,10 @@ export interface HelplinesPayload {
 export interface PrivacyOverviewPayload {
   consents: {
     scope: string;
+    label?: string;
     active: boolean;
     description: string;
+    default_on?: boolean;
     granted_at: string | null;
     revoked_at: string | null;
   }[];

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
 import { api, getStudentToken, setCsrfToken } from "./api";
 import { ErrorStateCard } from "./components/ErrorStateCard";
+import { FirstRunTour } from "./components/FirstRunTour";
 import { Layout } from "./components/Layout";
 import { PresenterConsole } from "./components/PresenterConsole";
 import { PageSkeleton } from "./components/Skeletons";
@@ -14,11 +15,13 @@ import { PrivacyCentrePage } from "./pages/PrivacyCentrePage";
 import { ProgressPage } from "./pages/ProgressPage";
 import { PublicCapsulePage } from "./pages/PublicCapsulePage";
 import { SupportNowPage } from "./pages/SupportNowPage";
-import type { StudentProfile } from "./types";
+import type { StudentProfile, UiConfigPayload } from "./types";
 
 function StudentShell() {
   const location = useLocation();
   const [student, setStudent] = useState<StudentProfile | null>(null);
+  const [uiCfg, setUiCfg] = useState<UiConfigPayload | null>(null);
+  const [tourOpen, setTourOpen] = useState(false);
   const [authStatus, setAuthStatus] = useState<"checking" | "authenticated" | "unauthenticated">("checking");
   const [activeToken, setActiveToken] = useState(() => getStudentToken());
   const [refreshSignal, setRefreshSignal] = useState(0);
@@ -32,12 +35,21 @@ function StudentShell() {
 
   const checkSession = useCallback(async () => {
     try {
-      const sess = await api.getSession();
+      const [sess, cfg] = await Promise.all([
+        api.getSession(),
+        api.getUiConfig().catch(() => null),
+      ]);
       setStudent(sess.student);
+      if (cfg) {
+        setUiCfg(cfg);
+      }
       if (sess.csrf_token) {
         setCsrfToken(sess.csrf_token);
       }
       setAuthStatus("authenticated");
+      if (typeof window !== "undefined" && window.localStorage.getItem("lumen_tour_dismissed") !== "1") {
+        setTourOpen(true);
+      }
     } catch {
       setStudent(null);
       setAuthStatus("unauthenticated");
@@ -47,6 +59,13 @@ function StudentShell() {
   useEffect(() => {
     checkSession();
   }, [checkSession, activeToken]);
+
+  const handleCloseTour = () => {
+    setTourOpen(false);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("lumen_tour_dismissed", "1");
+    }
+  };
 
   const handleLogout = async () => {
     await api.logout();
@@ -74,7 +93,7 @@ function StudentShell() {
     const es = new EventSource(streamUrl, { withCredentials: true });
 
     es.addEventListener("finding_updated", () => {
-      setLiveNotice("Updated signals received from your connected source.");
+      setLiveNotice("Updated coursework records received from your connected source.");
       bumpRefresh();
     });
 
@@ -158,7 +177,12 @@ function StudentShell() {
 
   return (
     <>
-      <Layout student={student} liveNotice={liveNotice} onLogout={handleLogout}>
+      <Layout
+        student={student}
+        liveNotice={liveNotice}
+        onLogout={handleLogout}
+        onOpenTour={() => setTourOpen(true)}
+      >
         <Routes>
           <Route
             path="/"
@@ -200,6 +224,13 @@ function StudentShell() {
           />
         </Routes>
       </Layout>
+      {uiCfg && (
+        <FirstRunTour
+          open={tourOpen}
+          steps={uiCfg.tour_steps}
+          onClose={handleCloseTour}
+        />
+      )}
       <PresenterConsole
         open={presenterOpen}
         onClose={() => setPresenterOpen(false)}

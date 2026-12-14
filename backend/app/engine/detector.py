@@ -92,7 +92,7 @@ def _eval_p1_for_course(
         act_detail = f"Course activity in {course_names.get(cid, cid)} stayed inside your personal band."
     else:
         still_active = clip01(1.0 - latest_act["cusum"] / 6.0)
-        act_detail = f"Course activity in {course_names.get(cid, cid)} shifted below your baseline."
+        act_detail = f"Course activity in {course_names.get(cid, cid)} shifted below your usual range."
 
     other_cids = [c for c in all_courses if c != cid]
     if not other_cids:
@@ -113,7 +113,7 @@ def _eval_p1_for_course(
     latest_att = _latest(att_s)
     if latest_att and latest_att["in_alarm"]:
         att_contra = 1.0
-        att_detail = f"Attendance in {course_names.get(cid, cid)} dropped below your baseline."
+        att_detail = f"Attendance in {course_names.get(cid, cid)} dropped below your usual range."
     else:
         att_contra = 0.0
         att_detail = f"Attendance in {course_names.get(cid, cid)} remained inside your usual band."
@@ -151,7 +151,7 @@ def _eval_p1_for_course(
                 "key": "score_drop_in_course",
                 "label": f"Marks shifted below your usual range in {course_names.get(cid, cid)}",
                 "match": round(req_match, 2),
-                "detail": f"Baseline {round((latest_score['baseline_mu'] if latest_score else 0) * 100)}%, latest {round((latest_score['value'] if latest_score else 0) * 100)}%."
+                "detail": f"Usual range {round((latest_score['baseline_mu'] if latest_score else 0) * 100)}%, latest {round((latest_score['value'] if latest_score else 0) * 100)}%."
                 if latest_score
                 else "No graded assessments yet.",
             },
@@ -169,7 +169,7 @@ def _eval_p1_for_course(
             },
             {
                 "key": "other_courses_stable",
-                "label": "Other courses remain inside baseline",
+                "label": "Other courses remain inside your usual range",
                 "match": round(other_stable, 2),
                 "detail": other_detail,
             },
@@ -243,7 +243,7 @@ def _eval_p2(
                 break
 
     persists_after = 0.0
-    persist_detail = "Submissions returned to your baseline timing once weekly load normalized."
+    persist_detail = "Submissions returned to your usual timing once weekly load normalized."
     if peak_weeks:
         last_peak_week = max(pt["week_index"] for pt in peak_weeks)
         normal_weeks = [pt["week_index"] for pt in load_s if pt["week_index"] > last_peak_week and pt["value"] <= median_load * 1.25]
@@ -395,7 +395,7 @@ def _eval_p3(
         "support_items": [
             {
                 "key": "activity_or_attendance_drift",
-                "label": "Weekly course activity or attendance shifted below baseline",
+                "label": "Weekly course activity or attendance shifted below your usual range",
                 "match": round(req_match, 2),
                 "detail": f"Activity shifted in {', '.join(act_names)}." if act_names else "No sustained activity drop.",
             },
@@ -407,9 +407,9 @@ def _eval_p3(
             },
             {
                 "key": "attendance_alarm_present",
-                "label": "Attendance fell below personal baseline",
+                "label": "Attendance fell below your usual range",
                 "match": round(att_match, 2),
-                "detail": f"Attendance alarm in {len(att_alarm_courses)} course(s)." if att_match else "Attendance remained inside your usual band.",
+                "detail": f"Attendance notice in {len(att_alarm_courses)} course(s)." if att_match else "Attendance remained inside your usual range.",
             },
         ],
         "contra_items": [
@@ -527,11 +527,11 @@ def detect_and_update_findings(
             strength_label="weak",
             margin=0.0,
             onset_at=None,
-            summary_text="Collecting baseline observations from your connected courses. Three observations per signal are needed before comparing against your personal band.",
+            summary_text="Gathering initial coursework records from your connected courses. Three records per measure are needed before comparing against your usual range.",
             scores={},
             evidence_ledger={"support": [], "counter_evidence": [], "pass_mark_notes": pass_mark_notes},
             rivals=[],
-            what_would_change_this=["Additional graded assessments or weekly activity updates will establish your baseline."],
+            what_would_change_this=["Additional graded assessments or weekly activity updates will establish your usual range."],
             now=now,
         )
         return [f], pass_mark_notes, None
@@ -550,7 +550,7 @@ def detect_and_update_findings(
         summary = (
             f"Your last {recent_n} submissions are inside your usual range."
             if recent_n > 0
-            else "Your course signals are inside your personal baseline."
+            else "Your coursework records are inside your usual range."
         )
         f = _upsert_finding(
             db,
@@ -603,7 +603,7 @@ def detect_and_update_findings(
                             "key": "single_alarm",
                             "label": f"Single shifted observation in {cname} ({sig.replace('_', ' ')})",
                             "match": 1.0,
-                            "detail": f"Observed {round(pt['value'], 2)} vs baseline {round(pt['baseline_mu'], 2)}.",
+                            "detail": f"Observed {round(pt['value'], 2)} vs usual {round(pt['baseline_mu'], 2)}.",
                         }
                     ],
                     "counter_evidence": [],
@@ -758,7 +758,7 @@ def detect_and_update_findings(
     what_changes: list[str] = []
     if final_primary == "P1":
         cname = course_names.get(final_course_id, "this course") if final_course_id else "this course"
-        what_changes.append(f"Two consecutive assessments inside your baseline band in {cname} would resolve this finding.")
+        what_changes.append(f"Two consecutive assessments inside your usual band in {cname} would clear this change.")
         what_changes.append(f"Falling attendance or missed deadlines across other courses would shift support toward disengagement or workload collision.")
     elif final_primary == "P2":
         what_changes.append("On-time submissions across courses for two consecutive weeks after load eases confirm recovery.")

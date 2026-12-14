@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { ExternalLink, Share2, Shield, Trash2 } from "lucide-react";
+import { ExternalLink, Printer, Share2, Shield, Trash2 } from "lucide-react";
 import type { CapsuleRecord } from "../types";
 import { StatusBadge } from "./StatusBadge";
 
@@ -9,6 +9,7 @@ interface CapsuleBuilderProps {
   capsuleTitle: string;
   expiresHours: number;
   viewLimit: number;
+  maxExpiresHours?: number;
   preview: Record<string, unknown> | null;
   creating: boolean;
   capsules: CapsuleRecord[];
@@ -26,6 +27,7 @@ export function CapsuleBuilder({
   capsuleTitle,
   expiresHours,
   viewLimit,
+  maxExpiresHours = 720,
   preview,
   creating,
   capsules,
@@ -38,7 +40,7 @@ export function CapsuleBuilder({
 }: CapsuleBuilderProps) {
   return (
     <section aria-labelledby="capsule-heading" className="rounded-xl bg-surface border border-line p-6 space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4 no-print">
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-infoTone mb-1">
             <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -55,7 +57,7 @@ export function CapsuleBuilder({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="space-y-4">
+        <div className="space-y-4 no-print">
           <div>
             <label htmlFor="cap-title" className="block text-xs font-semibold text-deep mb-1">
               Summary title
@@ -99,7 +101,7 @@ export function CapsuleBuilder({
                 id="cap-exp"
                 type="number"
                 min={1}
-                max={720}
+                max={maxExpiresHours}
                 value={expiresHours}
                 onChange={(e) => onExpiresChange(Number(e.target.value))}
                 className="w-full rounded-lg border border-line bg-paper px-3 py-2 text-sm text-deep tabular-nums"
@@ -113,7 +115,7 @@ export function CapsuleBuilder({
                 id="cap-views"
                 type="number"
                 min={1}
-                max={100}
+                max={maxExpiresHours}
                 value={viewLimit}
                 onChange={(e) => onViewLimitChange(Number(e.target.value))}
                 className="w-full rounded-lg border border-line bg-paper px-3 py-2 text-sm text-deep tabular-nums"
@@ -121,21 +123,35 @@ export function CapsuleBuilder({
             </div>
           </div>
 
-          <button
-            type="button"
-            disabled={creating || selectedSections.length === 0}
-            onClick={onCreate}
-            className="px-4 py-2.5 rounded-lg bg-deep text-white text-xs font-semibold disabled:opacity-50"
-          >
-            Create Expiring Context Capsule Link
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={creating || selectedSections.length === 0}
+              onClick={onCreate}
+              className="px-4 py-2.5 rounded-lg border border-line bg-surface text-deep text-xs font-semibold hover:bg-paper disabled:opacity-50"
+            >
+              Create Expiring Context Capsule Link
+            </button>
+            <button
+              type="button"
+              disabled={!preview}
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg border border-line bg-paper text-xs font-semibold text-deep hover:bg-white disabled:opacity-50"
+            >
+              <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Print or Save as PDF</span>
+            </button>
+          </div>
         </div>
 
-        <div className="rounded-lg border border-line bg-paper p-4 space-y-3">
+        <div className="rounded-lg border border-line bg-white p-5 space-y-3">
           <div className="flex items-center justify-between border-b border-line pb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-[#4A606D]">
-              Live Adviser Preview
-            </span>
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#4A606D]">
+                Printable Context Summary
+              </div>
+              <div className="text-sm font-bold text-deep">{capsuleTitle}</div>
+            </div>
             <Shield className="w-3.5 h-3.5 text-infoTone" aria-hidden="true" />
           </div>
           {!preview ? (

@@ -5,34 +5,25 @@ import { api } from "../api";
 import { ErrorStateCard } from "../components/ErrorStateCard";
 import { PageSkeleton } from "../components/Skeletons";
 import { StatusBadge } from "../components/StatusBadge";
-import type { IntegrationsPayload } from "../types";
+import type { IntegrationsPayload, UiConfigPayload } from "../types";
 
 interface IntegrationsPageProps {
   refreshSignal: number;
   liveSyncBanner: string;
 }
 
-const ALL_SCOPES = [
-  { id: "courses:read", label: "Courses and instructors" },
-  { id: "assessments:read", label: "Assessment schedules and weights" },
-  { id: "submissions:read", label: "Submission timestamps" },
-  { id: "scores:read", label: "Posted assessment scores" },
-  { id: "attendance:read", label: "Session attendance records" },
-  { id: "activity:read", label: "Weekly LMS activity counts" },
-  { id: "support_requests:read", label: "Student Services desk request queue" },
-];
-
 export function IntegrationsPage({ refreshSignal, liveSyncBanner }: IntegrationsPageProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [data, setData] = useState<IntegrationsPayload | null>(null);
+  const [allScopes, setAllScopes] = useState<{ id: string; label: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorText, setErrorText] = useState("");
   const [selectedProvider, setSelectedProvider] = useState<string>("campus_lms");
-  const [selectedScopes, setSelectedScopes] = useState<string[]>(ALL_SCOPES.map((s) => s.id));
+  const [selectedScopes, setSelectedScopes] = useState<string[]>([]);
   const [baseUrl, setBaseUrl] = useState<string>("");
   const [tokenInput, setTokenInput] = useState<string>("");
   const [csvText, setCsvText] = useState<string>(
-    "event_type,record_id,course_id,assessment_id,score,max_score,graded_at\nscore_posted,csv_1,CS301,CS301-A5,82,100,2026-12-09T12:00:00Z"
+    "event_type,record_id,course_id,assessment_id,score,max_score,graded_at"
   );
   const [statusMessage, setStatusMessage] = useState<string>("");
   const [busy, setBusy] = useState(false);
@@ -40,8 +31,13 @@ export function IntegrationsPage({ refreshSignal, liveSyncBanner }: Integrations
   const loadIntegrations = useCallback(async () => {
     setErrorText("");
     try {
-      const res = await api.getIntegrations();
+      const [res, cfg]: [IntegrationsPayload, UiConfigPayload] = await Promise.all([
+        api.getIntegrations(),
+        api.getUiConfig(),
+      ]);
       setData(res);
+      setAllScopes(cfg.integration_scopes);
+      setSelectedScopes((prev) => (prev.length > 0 ? prev : cfg.integration_scopes.map((s) => s.id)));
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : "Unable to load connected sources right now.");
     } finally {
@@ -343,7 +339,7 @@ export function IntegrationsPage({ refreshSignal, liveSyncBanner }: Integrations
             <div>
               <div className="text-xs font-semibold text-deep mb-2">1. Consent Scopes (Data Minimisation)</div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {ALL_SCOPES.map((sc) => {
+                {allScopes.map((sc) => {
                   const allowedByProvider = activeMapping ? activeMapping.scopes.includes(sc.id) : true;
                   return (
                     <label
@@ -426,6 +422,7 @@ export function IntegrationsPage({ refreshSignal, liveSyncBanner }: Integrations
               type="button"
               disabled={busy}
               onClick={handleConnect}
+              data-primary-action="true"
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-deep text-white text-xs font-semibold"
             >
               {selectedProvider === "csv_upload" ? (

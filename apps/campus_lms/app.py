@@ -145,6 +145,16 @@ class DeskFollowupPayload(BaseModel):
     detail: str = ""
 
 
+class DeskUpsertPayload(BaseModel):
+    id: str
+    student_id: str
+    department: str
+    category: str
+    status: str = "open"
+    created_at: str | None = None
+    detail: str = ""
+
+
 def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
     app = FastAPI(title="Campus LMS Demo Server", version="1.0.0")
     app.add_middleware(
@@ -613,6 +623,26 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
         ev = store.record_desk_followup(request_id, payload.detail)
         dlv = emit_webhook(store, ev)
         return {"event": ev, "webhook": dlv}
+
+    @app.post("/desk/api/requests/upsert")
+    async def desk_api_upsert(
+        request: Request,
+        payload: DeskUpsertPayload,
+        x_service_secret: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        expected = get_webhook_secret()
+        if not x_service_secret or not hmac.compare_digest(x_service_secret, expected):
+            await _require_campus_user(request, "campus_desk")
+        item = store.upsert_desk_request(
+            request_id=payload.id,
+            student_id=payload.student_id,
+            department=payload.department,
+            category=payload.category,
+            status=payload.status,
+            created_at=payload.created_at,
+            detail=payload.detail,
+        )
+        return {"request": item}
 
     @app.get("/console", response_class=HTMLResponse)
     async def console_page(request: Request, msg: str = Query(default="")) -> Response:

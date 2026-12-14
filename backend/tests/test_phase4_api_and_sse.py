@@ -73,7 +73,7 @@ def test_checkin_history_consents_grant_revoke_and_delete_removes_findings(isola
 
     consents = lumen.get("/v1/wellbeing/consents", headers=priya_h)
     assert consents.status_code == 200
-    assert len(consents.json()["consents"]) == 4
+    assert len(consents.json()["consents"]) == 5
 
     g = lumen.post("/v1/wellbeing/consents/staff_contact_suggestion/grant", headers=priya_h)
     assert g.status_code == 200

@@ -61,10 +61,10 @@ def test_priya_capsule_only_ticked_sections_and_wellbeing_off_by_default(isolate
     lumen = isolated_env["lumen_client"]
     priya_h = {"Authorization": "Bearer tok_stu_priya"}
 
-    action_page_src = (
-        Path(__file__).resolve().parent.parent.parent / "frontend" / "src" / "pages" / "ActionPlanPage.tsx"
-    ).read_text(encoding="utf-8")
-    assert "Wellbeing trend statements only (off by default)" in action_page_src
+    ui_cfg = lumen.get("/v1/config/ui", headers=priya_h).json()
+    wb_sec = next(s for s in ui_cfg["capsule_sections"] if s["key"] == "wellbeing_trend")
+    assert wb_sec["label"] == "Check-in trend statements only (off by default)"
+    assert wb_sec["default_checked"] is False
 
     cap_default = lumen.post(
         "/v1/capsules",

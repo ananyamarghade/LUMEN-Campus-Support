@@ -1,0 +1,144 @@
+desks:
+  - id: counselling
+    department: "Counselling"
+    name: "Campus Counselling Centre"
+    category: "counselling"
+    location: "Student Commons, Floor 2, Room 210"
+    hours: "Mon-Fri 09:00-17:30"
+    days: [0, 1, 2, 3, 4]
+    open_time: "09:00"
+    close_time: "17:30"
+    purpose: "Private one-on-one talks with trained student advisers."
+    categories:
+      - key: "counselling"
+        label: "Personal conversation"
+      - key: "habit_help"
+        label: "A habit I want help with"
+    help_topics:
+      - "someone_to_talk_to"
+    tags:
+      - relationships
+      - something_else
+      - strain
+    counselling_only_if_asked: true
+  - id: student_affairs
+    department: "Student Affairs"
+    name: "Student Affairs Office"
+    category: "other"
+    location: "Student Commons, Lobby Desk"
+    hours: "Mon-Sat 09:00-18:00"
+    days: [0, 1, 2, 3, 4, 5]
+    open_time: "09:00"
+    close_time: "18:00"
+    purpose: "General campus help, referrals, and campus coordination."
+    categories:
+      - key: "other"
+        label: "General campus help"
+    help_topics:
+      - "someone_to_talk_to"
+    tags:
+      - something_else
+  - id: financial_aid
+    department: "Financial Aid"
+    name: "Student Financial Aid Desk"
+    category: "financial_aid"
+    location: "Administration Building, Wing B, Counter 4"
+    hours: "Mon-Fri 09:30-16:30"
+    days: [0, 1, 2, 3, 4]
+    open_time: "09:30"
+    close_time: "16:30"
+    purpose: "Fee payment plans, emergency grants, and stipend guidance."
+    categories:
+      - key: "financial_aid"
+        label: "Financial aid information"
+    help_topics:
+      - "family_or_money"
+    tags:
+      - money
+  - id: hostel_welfare
+    department: "Hostel Welfare"
+    name: "Hostel Welfare Office"
+    category: "living_situation"
+    location: "North Residence Block A, Ground Floor"
+    hours: "Mon-Sat 08:30-19:00"
+    days: [0, 1, 2, 3, 4, 5]
+    open_time: "08:30"
+    close_time: "19:00"
+    purpose: "Room changes, hostel noise issues, and housing help."
+    categories:
+      - key: "living_situation"
+        label: "Hostel and housing support"
+    help_topics: []
+    tags:
+      - living_situation
+  - id: career_mentor
+    department: "Career Mentor"
+    name: "Career Mentor Desk"
+    category: "career_help"
+    location: "Placement Wing, Room 108"
+    hours: "Mon-Fri 10:00-17:00"
+    days: [0, 1, 2, 3, 4]
+    open_time: "10:00"
+    close_time: "17:00"
+    purpose: "Resume feedback, internship plans, and career direction."
+    categories:
+      - key: "career_help"
+        label: "Career mentoring session"
+    help_topics:
+      - "career_help"
+    tags:
+      - career
+  - id: communication_lab
+    department: "Communication Lab"
+    name: "Communication Lab"
+    category: "communication_practice"
+    location: "Library Annex, Studio 3"
+    hours: "Mon-Fri 10:00-18:00"
+    days: [0, 1, 2, 3, 4]
+    open_time: "10:00"
+    close_time: "18:00"
+    purpose: "Practice sessions for class talks, interviews, and writing."
+    categories:
+      - key: "communication_practice"
+        label: "Communication practice booking"
+    help_topics:
+      - "communication_practice"
+    tags:
+      - communication
+  - id: academic_flexibility
+    department: "Academic Flexibility"
+    name: "Academic Flexibility Desk"
+    category: "adjustment_difficulty"
+    location: "Academic Block 1, Room 104"
+    hours: "Mon-Fri 09:00-17:00"
+    days: [0, 1, 2, 3, 4]
+    open_time: "09:00"
+    close_time: "17:00"
+    purpose: "Deadline extensions, exam spacing, and study load adjustments."
+    categories:
+      - key: "adjustment_difficulty"
+        label: "Academic adjustment request"
+    help_topics:
+      - "family_or_money"
+      - "academic_help"
+    tags:
+      - workload
+  - id: faculty_mentor
+    department: "Faculty Mentor"
+    name: "Faculty Mentor Desk"
+    category: "academic_help"
+    location: "Department Common Room, Floor 1"
+    hours: "Mon-Fri 09:30-16:30"
+    days: [0, 1, 2, 3, 4]
+    open_time: "09:30"
+    close_time: "16:30"
+    purpose: "One-on-one study planning and course guidance from faculty."
+    categories:
+      - key: "academic_help"
+        label: "Faculty mentoring conversation"
+    help_topics:
+      - "family_or_money"
+      - "academic_help"
+    tags:
+      - academic
+      - workload

@@ -1,0 +1,148 @@
+checkin_scales:
+  stress:
+    label: "Stress"
+    low_label: "1 (Low)"
+    high_label: "5 (High)"
+    values: [1, 2, 3, 4, 5]
+  connection:
+    label: "Feeling connected"
+    low_label: "1 (Disconnected)"
+    high_label: "5 (Connected)"
+    values: [1, 2, 3, 4, 5]
+  overwhelm:
+    label: "Overwhelm"
+    low_label: "1 (Manageable)"
+    high_label: "5 (Heavy)"
+    values: [1, 2, 3, 4, 5]
+  routine:
+    label: "Daily routine"
+    low_label: "1 (Disrupted)"
+    high_label: "5 (Steady)"
+    values: [1, 2, 3, 4, 5]
+  financial_strain:
+    label: "Financial strain"
+    low_label: "1 (Low)"
+    high_label: "5 (High)"
+    values: [1, 2, 3, 4, 5]
+
+help_topic_options:
+  - key: "academic_help"
+    label: "Academic help"
+  - key: "career_help"
+    label: "Career help"
+  - key: "communication_practice"
+    label: "Communication practice"
+  - key: "someone_to_talk_to"
+    label: "Someone to talk to"
+  - key: "family_or_money"
+    label: "Family or money"
+  - key: "nothing_right_now"
+    label: "Nothing right now"
+
+capsule_sections:
+  - key: "what_changed_and_when"
+    label: "What changed and when"
+    default_checked: true
+    wellbeing_only: false
+  - key: "evidence_timeline"
+    label: "What supports this timeline"
+    default_checked: true
+    wellbeing_only: false
+  - key: "actions_and_trend"
+    label: "What you tried and trend since"
+    default_checked: true
+    wellbeing_only: false
+  - key: "upcoming_deadlines"
+    label: "Upcoming deadlines"
+    default_checked: true
+    wellbeing_only: false
+  - key: "wellbeing_trend"
+    label: "Check-in trend statements only (off by default)"
+    default_checked: false
+    wellbeing_only: true
+
+consent_scopes:
+  - scope: "checkins"
+    label: "Store my weekly check-ins"
+    description: "Keep weekly check-in answers and encrypted private notes for personal trend comparison. Turning off deletes stored check-ins."
+    default_on: true
+  - scope: "support_request_sharing"
+    label: "Share request wait times for help friction checks"
+    description: "Use request response and redirect dates to notice slow or repeated routing. Turning off deletes request tracking copies."
+    default_on: true
+  - scope: "capsule_sharing"
+    label: "Allow Context Capsule sharing links"
+    description: "Let you create expiring summaries or attach ticked sections to requests. Turning off revokes active links."
+    default_on: true
+  - scope: "officer_review"
+    label: "Let a support officer review sharp changes in my academic pattern"
+    description: "Off by default. Lets a support officer view academic evidence without seeing check-in answers."
+    default_on: false
+  - scope: "staff_contact_suggestion"
+    label: "Include campus desk contact links in suggestions"
+    description: "Off by default. Controls whether campus desk contact suggestions appear alongside personal steps."
+    default_on: false
+
+integration_scopes:
+  - id: "courses:read"
+    label: "Courses and instructors"
+  - id: "assessments:read"
+    label: "Assessment schedules and weights"
+  - id: "submissions:read"
+    label: "Submission timestamps"
+  - id: "scores:read"
+    label: "Posted assessment scores"
+  - id: "attendance:read"
+    label: "Session attendance records"
+  - id: "activity:read"
+    label: "Weekly course activity counts"
+  - id: "support_requests:read"
+    label: "Campus desk request updates"
+
+journey_steps:
+  - key: "sent"
+    label: "Sent"
+  - key: "seen"
+    label: "Seen"
+  - key: "with_person"
+    label: "With a person"
+  - key: "followup"
+    label: "Follow-up"
+  - key: "closed"
+    label: "Closed"
+
+closure_options:
+  question: "Did you get the help you needed?"
+  choices:
+    - key: "yes"
+      label: "Yes"
+    - key: "partly"
+      label: "Partly"
+    - key: "no"
+      label: "No"
+
+tour_steps:
+  - step: 1
+    title: "What LUMEN shows"
+    body: "LUMEN compares your recent coursework and check-ins only against your own usual range. It never compares you with other students."
+  - step: 2
+    title: "What you control"
+    body: "You choose what to share, which sections go into a Context Capsule, and when to turn off any permission scope."
+  - step: 3
+    title: "How to get help"
+    body: "You can request a campus desk when you want help, or open Need to talk to someone now at any time."
+
+allowed_sources:
+  - "Demo history"
+  - "Your check-in"
+  - "Student Services desk"
+  - "Imported file"
+
+defaults:
+  capsule_title: "My Support Context Summary"
+  capsule_expires_hours: 72
+  capsule_view_limit: 10
+  capsule_attach_expires_hours: 168
+  capsule_attach_view_limit: 20
+  capsule_max_expires_hours: 720
+  followup_cooldown_hours: 48

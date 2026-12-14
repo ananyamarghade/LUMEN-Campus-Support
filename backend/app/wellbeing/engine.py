@@ -325,7 +325,7 @@ def recompute_wellbeing_for_student(
             watching_notes=[],
             strength_label="weak",
             onset_at=None,
-            summary_text="Collecting your first three check-ins before comparing against your personal baseline.",
+            summary_text="Collecting your first three check-ins before comparing against your usual range.",
             statements=[],
             context_link_text=None,
             academic_context_text=None,
@@ -433,7 +433,7 @@ def recompute_wellbeing_for_student(
         summary = (
             "Recent check-ins are moving back inside your usual range."
             if trend_status == "RECOVERING"
-            else "Your reported check-in signals remain inside your personal baseline."
+            else "Your reported check-in responses remain inside your usual range."
         )
         return _save_wellbeing_finding(
             wb_db,
@@ -468,11 +468,11 @@ def recompute_wellbeing_for_student(
         cnt = _count_recent_shifted(series_map["stress"])
         statements.append(f"Your reported stress has gone up over {cnt} check-ins.")
     if "overwhelm" in shifted_2plus:
-        statements.append("Your reported overwhelm has stayed above your personal baseline.")
+        statements.append("Your reported overwhelm has stayed above your usual range.")
     if "connection" in shifted_2plus:
         statements.append("You reported feeling less connected.")
     if "routine" in shifted_2plus:
-        statements.append("Your daily routine score shifted below your usual baseline.")
+        statements.append("Your daily routine score shifted below your usual range.")
     if w3_open_late:
         statements.append("Your support request has remained open beyond 7 days with no first reply.")
     if w3_redirected:

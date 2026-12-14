@@ -18,12 +18,12 @@ patterns:
     contra:
       - key: recent_improvement
         weight: 0.75
-        label: Recent check-ins moved back toward your personal baseline
+        label: Recent check-ins moved back toward your usual range
   W2:
     code: W2
     key: pulling_away
     label: Pulling away
-    summary_template: "Your reported connection and daily routine moved below your usual baseline over consecutive check-ins, consistent with pulling away."
+    summary_template: "Your reported connection and daily routine moved below your usual range over consecutive check-ins, consistent with pulling away."
     required:
       - key: connection_and_routine_alarms
         weight: 1.0
@@ -38,7 +38,7 @@ patterns:
     contra:
       - key: recent_improvement
         weight: 0.75
-        label: Recent check-ins moved back toward your personal baseline
+        label: Recent check-ins moved back toward your usual range
   W3:
     code: W3
     key: support_friction

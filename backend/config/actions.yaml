@@ -129,7 +129,7 @@ actions:
       - score_ratio
     title_template: "Review foundational concepts in {course_name}"
     body_template: "Your marks in {course_name} have been steady around {baseline_pct}%, which sits near the {pass_mark_pct}% course pass mark. A 35-minute clinic review on {topic_tags_text} before {next_deadline_date} adds margin."
-    why_template: "Low-priority check: marks are consistent with your personal baseline, while staying close to the course pass mark."
+    why_template: "Low-priority check: marks are consistent with your usual range, while staying close to the course pass mark."
 
   - id: ACT_W3_FOLLOWUP_DESK
     pattern: W3
@@ -159,4 +159,4 @@ actions:
     target_signals: []
     title_template: "Re-anchor one weekly routine or connection block"
     body_template: "Choose one low-effort routine anchor this week or connect with {routed_desk} from the Campus Resource Finder."
-    why_template: "Reported connection and daily routine moved below your usual baseline over consecutive check-ins."
+    why_template: "Reported connection and daily routine moved below your usual range over consecutive check-ins."

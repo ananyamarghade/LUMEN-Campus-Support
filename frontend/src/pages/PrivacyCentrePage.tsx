@@ -85,7 +85,7 @@ export function PrivacyCentrePage({ refreshSignal }: PrivacyCentrePageProps) {
     setBusy(true);
     try {
       await api.deletePrivacyData();
-      setMessage("Deleted your wellbeing check-ins, findings, and support request records.");
+      setMessage("Deleted your wellbeing check-ins, summaries, and support request records.");
       await loadPrivacy();
     } finally {
       setBusy(false);

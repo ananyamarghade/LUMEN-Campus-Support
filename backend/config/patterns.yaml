@@ -12,7 +12,7 @@ patterns:
     support:
       - key: still_on_time
         weight: 0.35
-        label: Submissions remain on time relative to your baseline
+        label: Submissions remain on time relative to your usual timing
       - key: still_active
         weight: 0.35
         label: Weekly course engagement remains inside your usual band
@@ -49,7 +49,7 @@ patterns:
     key: disengagement_drift
     label: Disengagement drift
     scope: student
-    summary_template: "Course activity declined gradually from your personal baseline, consistent with emerging disengagement drift."
+    summary_template: "Course activity declined gradually from your usual range, consistent with emerging disengagement drift."
     required:
       - key: activity_or_attendance_drift
         weight: 1.0
@@ -60,7 +60,7 @@ patterns:
         label: Engagement declined gradually across consecutive weeks
       - key: attendance_alarm_present
         weight: 0.45
-        label: Attendance fell below your personal baseline band
+        label: Attendance fell below your usual range
     contra:
       - key: high_load_at_onset
         weight: 0.55

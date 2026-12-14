@@ -895,6 +895,42 @@ class CampusLmsStore:
             updated["detail"] = note
             return updated
 
+    def upsert_desk_request(
+        self,
+        request_id: str,
+        student_id: str,
+        department: str,
+        category: str,
+        status: str,
+        created_at: str | None = None,
+        detail: str = "",
+    ) -> dict[str, Any]:
+        now = utc_now_iso()
+        c_at = created_at or now
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM desk_requests WHERE id = ?", (request_id,)).fetchone()
+            if row:
+                conn.execute(
+                    "UPDATE desk_requests SET department = ?, category = ?, status = ?, updated_at = ? WHERE id = ?",
+                    (department, category, status, now, request_id),
+                )
+            else:
+                conn.execute(
+                    "INSERT INTO desk_requests (id, student_id, department, category, status, assignee, created_at, first_response_at, updated_at, redirected_count) VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, ?, 0)",
+                    (request_id, student_id, department, category, status, c_at, now),
+                )
+            conn.execute(
+                "INSERT INTO desk_request_events (request_id, event_type, occurred_at, department, detail) VALUES (?, ?, ?, ?, ?)",
+                (
+                    request_id,
+                    "student_update" if row else "created",
+                    now,
+                    department,
+                    detail.strip() or f"Student request synced to {department}.",
+                ),
+            )
+            return dict(conn.execute("SELECT * FROM desk_requests WHERE id = ?", (request_id,)).fetchone())
+
     def record_campus_audit(self, actor: str, action: str, target: str) -> None:
         with self.connect() as conn:
             conn.execute(

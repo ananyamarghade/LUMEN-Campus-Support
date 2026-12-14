@@ -4,6 +4,7 @@ import {
   Activity,
   CheckSquare,
   ChevronDown,
+  Compass,
   Home,
   Link2,
   LogOut,
@@ -18,6 +19,7 @@ interface LayoutProps {
   student: StudentProfile | null;
   liveNotice: string;
   onLogout?: () => void;
+  onOpenTour?: () => void;
   children: ReactNode;
 }
 
@@ -28,7 +30,7 @@ const NAV_ITEMS = [
   { to: "/progress", label: "My Progress", icon: TrendingUp },
 ];
 
-export function Layout({ student, liveNotice, onLogout, children }: LayoutProps) {
+export function Layout({ student, liveNotice, onLogout, onOpenTour, children }: LayoutProps) {
   const [accountOpen, setAccountOpen] = useState(false);
   const navigate = useNavigate();
 
@@ -36,7 +38,7 @@ export function Layout({ student, liveNotice, onLogout, children }: LayoutProps)
     <div className="min-h-screen flex flex-col md:flex-row bg-paper text-ink">
       <aside
         aria-label="Primary navigation"
-        className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-surface border-r border-line justify-between"
+        className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-surface border-r border-line justify-between no-print"
       >
         <div className="p-6">
           <div className="flex items-center gap-2.5 mb-8">
@@ -47,7 +49,7 @@ export function Layout({ student, liveNotice, onLogout, children }: LayoutProps)
               <div className="font-heading text-lg font-bold tracking-tight text-deep leading-none">
                 LUMEN
               </div>
-              <div className="text-[11px] text-[#4A606D] mt-0.5">Personal baseline signals</div>
+              <div className="text-[11px] text-[#4A606D] mt-0.5">Personal progress and support</div>
             </div>
           </div>
 
@@ -123,6 +125,19 @@ export function Layout({ student, liveNotice, onLogout, children }: LayoutProps)
                 <Shield className="w-4 h-4 text-lumenGreen" aria-hidden="true" />
                 <span>Privacy Centre</span>
               </button>
+              {onOpenTour && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAccountOpen(false);
+                    onOpenTour();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-xs font-medium text-ink hover:bg-paper"
+                >
+                  <Compass className="w-4 h-4 text-infoTone" aria-hidden="true" />
+                  <span>Take a quick tour</span>
+                </button>
+              )}
               {onLogout && (
                 <button
                   type="button"
@@ -141,7 +156,7 @@ export function Layout({ student, liveNotice, onLogout, children }: LayoutProps)
         </div>
       </aside>
 
-      <header className="md:hidden bg-surface border-b border-line px-4 py-3 flex items-center justify-between gap-2">
+      <header className="md:hidden bg-surface border-b border-line px-4 py-3 flex items-center justify-between gap-2 no-print">
         <div className="flex items-center gap-2">
           <div className="w-7 h-7 rounded-lg bg-deep flex items-center justify-center">
             <span className="w-2.5 h-2.5 rounded-full bg-lumenGreen block" />
@@ -183,7 +198,7 @@ export function Layout({ student, liveNotice, onLogout, children }: LayoutProps)
 
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 bg-surface border-t border-line grid grid-cols-4 z-30"
+        className="md:hidden fixed bottom-0 inset-x-0 bg-surface border-t border-line grid grid-cols-4 z-30 no-print"
       >
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;

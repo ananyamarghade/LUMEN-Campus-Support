@@ -51,7 +51,7 @@ export function ProgressPage({ refreshSignal }: ProgressPageProps) {
     <div className="space-y-6">
       <header>
         <p className="text-xs font-semibold uppercase tracking-wider text-infoTone mb-1">
-          Post-Action Signals and Episode History
+          Trends After Action and Episode History
         </p>
         <h1 className="text-2xl font-bold text-deep">My Progress</h1>
       </header>
@@ -109,7 +109,7 @@ export function ProgressPage({ refreshSignal }: ProgressPageProps) {
 
       <section aria-labelledby="resolved-heading" className="rounded-xl bg-surface border border-line p-6 space-y-3">
         <h2 id="resolved-heading" className="text-base font-semibold text-deep">
-          Resolved Findings
+          Resolved Episodes
         </h2>
         {data.resolved_findings.length === 0 ? (
           <p className="text-sm text-[#4A606D]">
@@ -136,7 +136,7 @@ export function ProgressPage({ refreshSignal }: ProgressPageProps) {
         </h2>
         {data.episode_timeline.length === 0 ? (
           <p className="text-sm text-[#4A606D]">
-            All recorded observations sit inside your baseline with no alarm markers on record.
+            All recorded observations sit inside your usual range with no change markers on record.
           </p>
         ) : (
           <ol className="space-y-2.5">

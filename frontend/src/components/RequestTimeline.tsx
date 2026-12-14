@@ -1,4 +1,4 @@
-import { Send, Share2, Trash2 } from "lucide-react";
+import { CheckCircle2, Clock, Send, Share2, Trash2 } from "lucide-react";
 import type { SupportRequestData } from "../types";
 import { SourceTag } from "./SourceTag";
 import { StatusBadge } from "./StatusBadge";
@@ -10,6 +10,7 @@ interface RequestTimelineProps {
   onFollowup: (requestId: string) => void;
   onAttachCapsule: (requestId: string) => void;
   onDetachCapsule: (requestId: string) => void;
+  onClosureAnswer?: (requestId: string, answer: "yes" | "partly" | "no") => void;
 }
 
 export function RequestTimeline({
@@ -19,17 +20,18 @@ export function RequestTimeline({
   onFollowup,
   onAttachCapsule,
   onDetachCapsule,
+  onClosureAnswer,
 }: RequestTimelineProps) {
   if (requests.length === 0) {
     return (
       <p className="text-sm text-[#4A606D]">
-        No support requests are open yet. Use the form below to reach a campus desk.
+        No campus support requests are open yet. Use Your options or the form below whenever you want to reach a desk.
       </p>
     );
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       {requests.map((req) => (
         <article key={req.id} className="rounded-lg border border-line bg-paper p-4 space-y-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -50,6 +52,41 @@ export function RequestTimeline({
             </div>
           </div>
 
+          {req.journey_steps && req.journey_steps.length > 0 && (
+            <ol
+              aria-label={`Request journey for ${req.department}`}
+              className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1"
+            >
+              {req.journey_steps.map((st) => (
+                <li
+                  key={st.key}
+                  className={`rounded-md border px-2.5 py-2 space-y-0.5 ${
+                    st.current
+                      ? "border-deep bg-surface"
+                      : st.completed
+                        ? "border-[#B7E0B2] bg-[#EBF5EC]"
+                        : "border-line bg-surface/60"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1 font-semibold text-deep">
+                    <span>{st.label}</span>
+                    {st.completed ? (
+                      <CheckCircle2 className="w-3 h-3 text-infoTone shrink-0" aria-hidden="true" />
+                    ) : (
+                      <Clock className="w-3 h-3 text-[#4A606D] shrink-0" aria-hidden="true" />
+                    )}
+                  </div>
+                  <div className="text-[11px] text-[#4A606D] tabular-nums">{st.days}d at step</div>
+                  {st.exceeded_typical && (
+                    <div className="text-[10px] font-semibold text-amberTone">
+                      Above desk typical wait
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
+
           {req.events.length > 0 && (
             <ol className="space-y-1.5 border-l-2 border-line pl-3">
               {req.events.map((ev) => (
@@ -65,13 +102,44 @@ export function RequestTimeline({
             </ol>
           )}
 
+          {req.closure_pending && onClosureAnswer && (
+            <div className="rounded-lg border border-[#BDD7F0] bg-[#EBF3FA] p-3 space-y-2">
+              <div className="font-semibold text-deep">
+                {req.closure_prompt || "Did you get the help you needed?"}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {(req.closure_choices || [
+                  { key: "yes", label: "Yes" },
+                  { key: "partly", label: "Partly" },
+                  { key: "no", label: "No" },
+                ]).map((ch) => (
+                  <button
+                    key={ch.key}
+                    type="button"
+                    disabled={busyId === req.id}
+                    onClick={() => onClosureAnswer(req.id, ch.key as "yes" | "partly" | "no")}
+                    className="px-3 py-1.5 rounded-lg border border-line bg-surface text-xs font-semibold text-deep hover:bg-white"
+                  >
+                    {ch.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {req.closure_answer && (
+            <div className="text-[11px] text-[#4A606D]">
+              Closure feedback recorded: <strong className="text-deep">{req.closure_answer}</strong>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-2">
             {req.status !== "resolved" && (
               <button
                 type="button"
                 disabled={busyId === req.id || !req.can_followup}
                 onClick={() => onFollowup(req.id)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-deep text-white text-xs font-medium disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-line bg-surface text-deep text-xs font-semibold disabled:opacity-50 hover:bg-white"
               >
                 <Send className="w-3 h-3" aria-hidden="true" />
                 <span>

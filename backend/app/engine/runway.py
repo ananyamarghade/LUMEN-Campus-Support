@@ -106,7 +106,7 @@ def compute_recovery_runway(
         "finding_id": finding.id,
         "course_id": course_id,
         "course_name": course_name,
-        "calculation_note": "Planning calculation from your course weights and personal baseline band, not a prediction of future grades.",
+        "calculation_note": "Planning calculation from your course weights and your usual range, not a prediction of future grades.",
         "baseline_band": {
             "mu_pct": round(mu * 100, 1),
             "threshold_pct": threshold_pct,

@@ -12,7 +12,10 @@ from backend.app.models import CapsuleAccessLog, ContextCapsule
 from backend.app.sse import broker
 from backend.app.wellbeing.config import (
     load_campus_directory_config,
+    load_desks_config,
     load_helplines_config,
+    load_templates_config,
+    load_vocabulary_config,
     load_wellbeing_engine_config,
     load_wellbeing_patterns_config,
 )
@@ -25,8 +28,10 @@ from backend.app.wellbeing.models import (
     CheckIn,
     ConsentRecord,
     FollowUp,
+    OfficerReview,
     SupportRequest,
     SupportRequestEvent,
+    UrgentRequest,
     WellbeingAccount,
     WellbeingEvidence,
     WellbeingFinding,
@@ -35,16 +40,34 @@ from backend.app.wellbeing.policy import record_audit
 from backend.app.wellbeing.retention import get_retention_days
 from backend.app.wellbeing.security import decrypt_note, encrypt_note
 
-VALID_SOURCES = {"Demo history", "Your check-in", "Student Services desk", "Imported file"}
-CONSENT_SCOPES = ("checkins", "support_request_sharing", "capsule_sharing", "staff_contact_suggestion")
 
-CATEGORY_DEPARTMENT_MAP = {
-    "counselling": "Counselling",
-    "financial_aid": "Financial Aid",
-    "adjustment_difficulty": "Academic Adviser",
-    "living_situation": "Hostel Welfare",
-    "other": "Student Services",
-}
+def _valid_sources() -> set[str]:
+    vocab = load_vocabulary_config()
+    return set(vocab.get("allowed_sources") or ["Demo history", "Your check-in", "Student Services desk", "Imported file"])
+
+
+def _consent_scope_defs() -> list[dict[str, Any]]:
+    vocab = load_vocabulary_config()
+    return list(vocab.get("consent_scopes") or [])
+
+
+def _category_department_map() -> dict[str, str]:
+    mapping: dict[str, str] = {}
+    for desk in load_desks_config():
+        default_cat = str(desk.get("category") or "")
+        if default_cat and default_cat not in mapping:
+            mapping[default_cat] = str(desk["department"])
+        for cat_item in desk.get("categories") or []:
+            key = str(cat_item.get("key") or "")
+            if key and key not in mapping:
+                mapping[key] = str(desk["department"])
+    return mapping
+
+
+def _allowed_capsule_sections() -> set[str]:
+    vocab = load_vocabulary_config()
+    secs = vocab.get("capsule_sections") or []
+    return {str(s["key"]) for s in secs} if secs else set(ALLOWED_SECTIONS)
 
 
 def has_consent(wb_db: Session, student_id: str, scope: str) -> bool:
@@ -61,21 +84,19 @@ def list_consents(wb_db: Session, student_id: str) -> list[dict[str, Any]]:
         r.scope: r
         for r in wb_db.query(ConsentRecord).filter(ConsentRecord.student_id == student_id).all()
     }
-    descriptions = {
-        "checkins": "Store your weekly self-reported check-in ratings and encrypted optional notes.",
-        "support_request_sharing": "Track status and response timelines for your Campus Services support requests.",
-        "capsule_sharing": "Allow attaching a Context Capsule with trend statements to a support request.",
-        "staff_contact_suggestion": "Show suggested campus support desks matched to your context (off by default).",
-    }
+    scope_defs = _consent_scope_defs()
     result = []
-    for scope in CONSENT_SCOPES:
+    for item in scope_defs:
+        scope = str(item["scope"])
         r = rows.get(scope)
         active = bool(r and r.granted_at is not None and r.revoked_at is None)
         result.append(
             {
                 "scope": scope,
+                "label": str(item.get("label", scope)),
                 "active": active,
-                "description": descriptions[scope],
+                "description": str(item.get("description", "")),
+                "default_on": bool(item.get("default_on", False)),
                 "granted_at": r.granted_at.isoformat() if r and r.granted_at else None,
                 "revoked_at": r.revoked_at.isoformat() if r and r.revoked_at else None,
             }
@@ -90,7 +111,8 @@ def update_consent_scope(
     scope: str,
     granted: bool,
 ) -> dict[str, Any]:
-    if scope not in CONSENT_SCOPES:
+    valid_scopes = {str(s["scope"]) for s in _consent_scope_defs()}
+    if scope not in valid_scopes:
         raise HTTPException(status_code=400, detail=f"invalid_consent_scope:{scope}")
     now = datetime.now(timezone.utc)
     row = (
@@ -145,6 +167,12 @@ def update_consent_scope(
             f = wb_db.query(WellbeingFinding).filter(WellbeingFinding.student_id == account.id).first()
             if f:
                 f.clarifying_routed_department = None
+        elif scope == "officer_review":
+            deleted_counts["officer_reviews"] = wb_db.query(OfficerReview).filter(
+                OfficerReview.student_id == account.id,
+                OfficerReview.trigger_source == "academic_pattern_consent",
+                OfficerReview.status == "pending",
+            ).delete(synchronize_session=False)
         record_audit(wb_db, actor=f"student:{account.id}", action="consent_revoked_and_data_deleted", target=scope)
 
     wb_db.commit()
@@ -165,6 +193,7 @@ def submit_checkin(
     connection: int | None,
     routine: int | None,
     financial_strain: int | None,
+    help_topic: str | None = None,
     wants_support: bool,
     note: str | None,
     source: str = "Your check-in",
@@ -172,8 +201,13 @@ def submit_checkin(
 ) -> dict[str, Any]:
     if not has_consent(wb_db, account.id, "checkins"):
         raise HTTPException(status_code=403, detail="checkins_consent_required")
-    if source not in VALID_SOURCES:
+    if source not in _valid_sources():
         raise HTTPException(status_code=400, detail="invalid_source_tag")
+
+    vocab = load_vocabulary_config()
+    valid_topics = {str(item["key"]) for item in (vocab.get("help_topic_options") or [])}
+    if help_topic is not None and help_topic != "" and help_topic not in valid_topics:
+        raise HTTPException(status_code=400, detail="invalid_help_topic")
 
     for field_name, val in (
         ("stress", stress),
@@ -201,6 +235,8 @@ def submit_checkin(
         existing.connection = connection
         existing.routine = routine
         existing.financial_strain = financial_strain if account.financial_strain_enabled else None
+        if help_topic is not None:
+            existing.help_topic = help_topic or None
         existing.wants_support = wants_support
         if enc_note is not None:
             existing.note_encrypted = enc_note
@@ -217,17 +253,40 @@ def submit_checkin(
             connection=connection,
             routine=routine,
             financial_strain=financial_strain if account.financial_strain_enabled else None,
+            help_topic=help_topic or None,
             wants_support=wants_support,
             note_encrypted=enc_note,
             source=source,
         )
         wb_db.add(row)
 
+    if wants_support:
+        existing_rev = (
+            wb_db.query(OfficerReview)
+            .filter(
+                OfficerReview.student_id == account.id,
+                OfficerReview.trigger_source == "student_requested",
+                OfficerReview.status == "pending",
+            )
+            .first()
+        )
+        if not existing_rev:
+            wb_db.add(
+                OfficerReview(
+                    id=f"rev_{secrets.token_hex(6)}",
+                    student_id=account.id,
+                    trigger_source="student_requested",
+                    status="pending",
+                    reason="",
+                    created_at=now,
+                )
+            )
+
     record_audit(wb_db, actor=f"student:{account.id}", action="checkin_recorded", target=wk)
     wb_db.commit()
     finding = recompute_wellbeing_for_student(wb_db, account.id, academic_db=academic_db, ref_now=now)
     wb_db.commit()
-    return {"id": row.id, "week_start": row.week_start, "source": row.source, "finding_state": finding.state}
+    return {"id": row.id, "week_start": row.week_start, "help_topic": row.help_topic, "source": row.source, "finding_state": finding.state}
 
 
 def answer_wellbeing_question(
@@ -299,6 +358,104 @@ def get_campus_directory_ranked(
     return [item for _, item in scored]
 
 
+def _as_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+
+
+def _notify_campus_desk(endpoint_path: str, payload: dict[str, Any]) -> None:
+    import httpx
+    from backend.app.env_config import get_campus_lms_url, get_webhook_secret
+
+    try:
+        httpx.post(
+            f"{get_campus_lms_url()}{endpoint_path}",
+            json=payload,
+            headers={"X-Service-Secret": get_webhook_secret()},
+            timeout=1.0,
+        )
+    except Exception:
+        return
+
+
+def _build_journey_steps(
+    req: SupportRequest,
+    events: list[SupportRequestEvent],
+    latest_followup: FollowUp | None,
+    typical_days: float | None,
+    ref_now: datetime,
+) -> list[dict[str, Any]]:
+    vocab = load_vocabulary_config()
+    step_defs = list(vocab.get("journey_steps") or [])
+    c_at = _as_utc(req.created_at) or ref_now
+    f_resp = _as_utc(req.first_response_at)
+    assigned_dt: datetime | None = None
+    resolved_dt: datetime | None = None
+    followup_dt = _as_utc(latest_followup.created_at) if latest_followup else None
+    for ev in events:
+        ev_dt = _as_utc(ev.occurred_at)
+        if ev.event_type == "assigned" and assigned_dt is None:
+            assigned_dt = ev_dt
+        elif ev.event_type == "resolved":
+            resolved_dt = ev_dt
+        elif ev.event_type in ("followup_sent", "followup") and followup_dt is None:
+            followup_dt = ev_dt
+
+    seen_done = f_resp is not None or req.status in ("in_progress", "resolved")
+    with_person_done = assigned_dt is not None or (req.assignee and req.assignee != "Unassigned") or req.status in ("in_progress", "resolved")
+    followup_done = followup_dt is not None
+    closed_done = req.status == "resolved"
+
+    step_status_map = {
+        "sent": True,
+        "seen": seen_done,
+        "with_person": with_person_done,
+        "followup": followup_done,
+        "closed": closed_done,
+    }
+    sent_end = f_resp or (ref_now if not closed_done else _as_utc(req.updated_at) or ref_now)
+    sent_days = round(max(0.0, (sent_end - c_at).total_seconds() / 86400.0), 1)
+    seen_start = f_resp
+    seen_end = assigned_dt or (resolved_dt if closed_done else ref_now)
+    seen_days = round(max(0.0, (seen_end - seen_start).total_seconds() / 86400.0), 1) if seen_start else 0.0
+    person_start = assigned_dt or f_resp
+    person_end = resolved_dt or ref_now
+    person_days = round(max(0.0, (person_end - person_start).total_seconds() / 86400.0), 1) if person_start else 0.0
+    fu_days = round(max(0.0, (ref_now - followup_dt).total_seconds() / 86400.0), 1) if followup_dt else 0.0
+    closed_days = round(max(0.0, (ref_now - resolved_dt).total_seconds() / 86400.0), 1) if (closed_done and resolved_dt) else 0.0
+
+    days_map = {
+        "sent": sent_days,
+        "seen": seen_days,
+        "with_person": person_days,
+        "followup": fu_days,
+        "closed": closed_days,
+    }
+
+    current_key = "closed" if closed_done else ("followup" if followup_done else ("with_person" if with_person_done else ("seen" if seen_done else "sent")))
+    steps_out: list[dict[str, Any]] = []
+    for sd in step_defs:
+        key = str(sd["key"])
+        days_here = days_map.get(key, 0.0)
+        exceeded = bool(
+            typical_days is not None
+            and key in ("sent", "seen", "with_person")
+            and days_here > float(typical_days)
+        )
+        steps_out.append(
+            {
+                "key": key,
+                "label": str(sd["label"]),
+                "completed": bool(step_status_map.get(key, False)),
+                "current": key == current_key,
+                "days": days_here,
+                "exceeded_typical": exceeded,
+            }
+        )
+    return steps_out
+
+
 def serialize_support_request(
     wb_db: Session,
     academic_db: Session | None,
@@ -307,7 +464,7 @@ def serialize_support_request(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     ref_now = now or datetime.now(timezone.utc)
-    c_at = req.created_at.replace(tzinfo=timezone.utc) if req.created_at.tzinfo is None else req.created_at
+    c_at = _as_utc(req.created_at) or ref_now
     days_open = round((ref_now - c_at).total_seconds() / 86400.0, 1)
 
     events = (
@@ -326,11 +483,7 @@ def serialize_support_request(
     can_followup = req.status != "resolved"
     next_followup_at: str | None = None
     if latest_followup:
-        f_dt = (
-            latest_followup.created_at.replace(tzinfo=timezone.utc)
-            if latest_followup.created_at.tzinfo is None
-            else latest_followup.created_at
-        )
+        f_dt = _as_utc(latest_followup.created_at) or ref_now
         unlock_at = f_dt + timedelta(hours=cooldown_h)
         if ref_now < unlock_at:
             can_followup = False
@@ -354,18 +507,31 @@ def serialize_support_request(
             for lg in logs
         ]
 
+    typical_days = typical_map.get(req.department)
+    journey_steps = _build_journey_steps(req, events, latest_followup, typical_days, ref_now)
+    vocab = load_vocabulary_config()
+    closure_cfg = vocab.get("closure_options") or {}
+
     return {
         "id": req.id,
         "student_id": req.student_id,
         "department": req.department,
         "category": req.category,
         "status": req.status,
+        "assignee": req.assignee,
+        "followup_due_at": req.followup_due_at.isoformat() if req.followup_due_at else None,
         "created_at": req.created_at.isoformat(),
         "first_response_at": req.first_response_at.isoformat() if req.first_response_at else None,
         "reply_status": "Replied" if req.first_response_at else "No reply yet",
         "days_open": days_open,
         "redirected_count": req.redirected_count,
-        "typical_first_response_days": typical_map.get(req.department),
+        "typical_first_response_days": typical_days,
+        "journey_steps": journey_steps,
+        "closure_pending": req.status == "resolved" and req.closure_answer is None,
+        "closure_answer": req.closure_answer,
+        "closure_outcome": req.closure_outcome,
+        "closure_prompt": str(closure_cfg.get("question", "Did you get the help you needed?")),
+        "closure_choices": list(closure_cfg.get("choices") or []),
         "capsule_id": req.capsule_id,
         "capsule_sections": json.loads(req.capsule_sections_json or "[]"),
         "capsule_access_log": capsule_logs,
@@ -400,7 +566,11 @@ def create_support_request(
     if not has_consent(wb_db, account.id, "support_request_sharing"):
         raise HTTPException(status_code=403, detail="support_request_sharing_consent_required")
 
-    dept = department or CATEGORY_DEPARTMENT_MAP.get(category, "Student Services")
+    dept_map = _category_department_map()
+    vocab = load_vocabulary_config()
+    defaults = vocab.get("defaults") or {}
+    allowed_secs = _allowed_capsule_sections()
+    dept = department or dept_map.get(category, "Student Affairs")
     now = datetime.now(timezone.utc)
     cap_id: str | None = None
     confirmed_sections: list[str] = []
@@ -410,7 +580,7 @@ def create_support_request(
             raise HTTPException(status_code=403, detail="capsule_sharing_consent_required")
         if academic_db is None:
             raise HTTPException(status_code=500, detail="academic_db_unavailable")
-        confirmed_sections = [s for s in capsule_sections if s in ALLOWED_SECTIONS]
+        confirmed_sections = [s for s in capsule_sections if s in allowed_secs]
         if not confirmed_sections:
             raise HTTPException(status_code=400, detail="at_least_one_capsule_section_required")
         cap = create_context_capsule(
@@ -418,8 +588,8 @@ def create_support_request(
             student_id=account.id,
             title=f"Support Context for {dept}",
             sections=confirmed_sections,
-            expires_hours=168,
-            view_limit=20,
+            expires_hours=int(defaults.get("capsule_attach_expires_hours", 168)),
+            view_limit=int(defaults.get("capsule_attach_view_limit", 20)),
         )
         cap_id = cap.id
 
@@ -438,13 +608,14 @@ def create_support_request(
     )
     wb_db.add(req)
     wb_db.flush()
+    ev_detail = detail.strip() or f"Support request submitted to {dept}."
     wb_db.add(
         SupportRequestEvent(
             request_id=req.id,
             event_type="request_created",
             occurred_at=now,
             department=dept,
-            detail=detail.strip() or f"Support request submitted to {dept}.",
+            detail=ev_detail,
             source="Student Services desk",
         )
     )
@@ -453,8 +624,263 @@ def create_support_request(
     if has_consent(wb_db, account.id, "checkins"):
         recompute_wellbeing_for_student(wb_db, account.id, academic_db=academic_db, ref_now=now)
         wb_db.commit()
+    _notify_campus_desk(
+        "/desk/api/requests/upsert",
+        {
+            "id": req.id,
+            "student_id": account.id,
+            "department": dept,
+            "category": category,
+            "status": "open",
+            "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "detail": ev_detail,
+        },
+    )
     broker.publish(account.id, "request_updated", {"student_id": account.id, "request_id": req.id, "status": req.status})
     return serialize_support_request(wb_db, academic_db, req, _desk_typical_response_days(wb_db), now=now)
+
+
+def create_batch_support_requests(
+    wb_db: Session,
+    academic_db: Session | None,
+    account: WellbeingAccount,
+    *,
+    departments: list[str],
+    category: str = "",
+    attach_capsule: bool,
+    capsule_sections: list[str],
+    detail: str = "",
+) -> dict[str, Any]:
+    if not has_consent(wb_db, account.id, "support_request_sharing"):
+        raise HTTPException(status_code=403, detail="support_request_sharing_consent_required")
+    desk_by_dept = {str(d["department"]): d for d in load_desks_config()}
+    chosen_depts = [d for d in dict.fromkeys(departments) if d in desk_by_dept]
+    if not chosen_depts:
+        raise HTTPException(status_code=400, detail="at_least_one_valid_desk_required")
+
+    vocab = load_vocabulary_config()
+    defaults = vocab.get("defaults") or {}
+    allowed_secs = _allowed_capsule_sections()
+    now = datetime.now(timezone.utc)
+    shared_cap_id: str | None = None
+    confirmed_sections: list[str] = []
+
+    if attach_capsule:
+        if not has_consent(wb_db, account.id, "capsule_sharing"):
+            raise HTTPException(status_code=403, detail="capsule_sharing_consent_required")
+        if academic_db is None:
+            raise HTTPException(status_code=500, detail="academic_db_unavailable")
+        confirmed_sections = [s for s in capsule_sections if s in allowed_secs]
+        if not confirmed_sections:
+            raise HTTPException(status_code=400, detail="at_least_one_capsule_section_required")
+        cap = create_context_capsule(
+            academic_db,
+            student_id=account.id,
+            title=f"Support Context ({', '.join(chosen_depts)})",
+            sections=confirmed_sections,
+            expires_hours=int(defaults.get("capsule_attach_expires_hours", 168)),
+            view_limit=int(defaults.get("capsule_attach_view_limit", 20)),
+        )
+        shared_cap_id = cap.id
+
+    created_reqs: list[SupportRequest] = []
+    for dept in chosen_depts:
+        desk_cfg = desk_by_dept[dept]
+        req_cat = category or str(desk_cfg.get("category") or "other")
+        req = SupportRequest(
+            id=f"req_{secrets.token_hex(6)}",
+            student_id=account.id,
+            department=dept,
+            category=req_cat,
+            status="open",
+            created_at=now,
+            updated_at=now,
+            redirected_count=0,
+            capsule_id=shared_cap_id,
+            capsule_sections_json=json.dumps(confirmed_sections),
+            source="Student Services desk",
+        )
+        wb_db.add(req)
+        wb_db.flush()
+        ev_detail = detail.strip() or f"Support request submitted to {dept}."
+        wb_db.add(
+            SupportRequestEvent(
+                request_id=req.id,
+                event_type="request_created",
+                occurred_at=now,
+                department=dept,
+                detail=ev_detail,
+                source="Student Services desk",
+            )
+        )
+        record_audit(wb_db, actor=f"student:{account.id}", action="support_request_created", target=f"{req.id}:{dept}")
+        _notify_campus_desk(
+            "/desk/api/requests/upsert",
+            {
+                "id": req.id,
+                "student_id": account.id,
+                "department": dept,
+                "category": req_cat,
+                "status": "open",
+                "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "detail": ev_detail,
+            },
+        )
+        created_reqs.append(req)
+
+    wb_db.commit()
+    if has_consent(wb_db, account.id, "checkins"):
+        recompute_wellbeing_for_student(wb_db, account.id, academic_db=academic_db, ref_now=now)
+        wb_db.commit()
+    typical = _desk_typical_response_days(wb_db)
+    broker.publish(account.id, "request_updated", {"student_id": account.id, "count": len(created_reqs)})
+    return {
+        "capsule_id": shared_cap_id,
+        "requests": [serialize_support_request(wb_db, academic_db, r, typical, now=now) for r in created_reqs],
+    }
+
+
+def submit_request_closure(
+    wb_db: Session,
+    academic_db: Session | None,
+    account: WellbeingAccount,
+    request_id: str,
+    answer: str,
+) -> dict[str, Any]:
+    vocab = load_vocabulary_config()
+    valid_choices = {str(c["key"]) for c in (vocab.get("closure_options") or {}).get("choices", [])}
+    norm_ans = answer.strip().lower()
+    if norm_ans not in valid_choices:
+        raise HTTPException(status_code=400, detail="invalid_closure_answer")
+
+    req = (
+        wb_db.query(SupportRequest)
+        .filter(SupportRequest.id == request_id, SupportRequest.student_id == account.id)
+        .first()
+    )
+    if not req:
+        raise HTTPException(status_code=404, detail="support_request_not_found")
+
+    now = datetime.now(timezone.utc)
+    req.closure_answer = norm_ans
+    req.closure_at = now
+    req.updated_at = now
+    if norm_ans in ("partly", "no"):
+        req.status = "open"
+        detail_txt = f"Student answered '{norm_ans}' on help check and reopened request with {req.department}."
+        ev_type = "reopened_by_student"
+    else:
+        detail_txt = f"Student confirmed request resolved cleanly ('{norm_ans}')."
+        ev_type = "closure_confirmed"
+
+    wb_db.add(
+        SupportRequestEvent(
+            request_id=req.id,
+            event_type=ev_type,
+            occurred_at=now,
+            department=req.department,
+            detail=detail_txt,
+            source="Student Services desk",
+        )
+    )
+    record_audit(wb_db, actor=f"student:{account.id}", action=f"closure_{norm_ans}", target=req.id)
+    wb_db.commit()
+    if norm_ans in ("partly", "no"):
+        _notify_campus_desk(
+            "/desk/api/requests/upsert",
+            {
+                "id": req.id,
+                "student_id": account.id,
+                "department": req.department,
+                "category": req.category,
+                "status": "open",
+                "created_at": (_as_utc(req.created_at) or now).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "detail": detail_txt,
+            },
+        )
+    if has_consent(wb_db, account.id, "checkins"):
+        recompute_wellbeing_for_student(wb_db, account.id, academic_db=academic_db, ref_now=now)
+        wb_db.commit()
+    broker.publish(account.id, "request_updated", {"student_id": account.id, "request_id": req.id, "status": req.status})
+    return serialize_support_request(wb_db, academic_db, req, _desk_typical_response_days(wb_db), now=now)
+
+
+def create_urgent_request(wb_db: Session, account: WellbeingAccount) -> dict[str, Any]:
+    now = datetime.now(timezone.utc)
+    helplines = load_helplines_config()
+    templates_cfg = load_templates_config()
+    urg = UrgentRequest(
+        id=f"urg_{secrets.token_hex(6)}",
+        student_id=account.id,
+        contact_ref=account.email,
+        status="open",
+        created_at=now,
+        updated_at=now,
+    )
+    wb_db.add(urg)
+    record_audit(wb_db, actor=f"student:{account.id}", action="urgent_help_requested", target=urg.id)
+    wb_db.commit()
+    return {
+        "id": urg.id,
+        "status": urg.status,
+        "created_at": urg.created_at.isoformat(),
+        "acknowledged_at": None,
+        "acknowledged_by": None,
+        "acknowledgement_label": "Pending on-call acknowledgement",
+        "not_monitored_notice": str((templates_cfg.get("student_messages") or {}).get("urgent_not_monitored", helplines["notice"])),
+        "emergency_steps": helplines["emergency_steps"],
+        "helplines": helplines["helplines"],
+    }
+
+
+def list_student_urgent_requests(wb_db: Session, account: WellbeingAccount) -> list[dict[str, Any]]:
+    rows = (
+        wb_db.query(UrgentRequest)
+        .filter(UrgentRequest.student_id == account.id)
+        .order_by(UrgentRequest.created_at.desc())
+        .limit(5)
+        .all()
+    )
+    out = []
+    for r in rows:
+        ack_label = (
+            f"Acknowledged by {r.acknowledged_by} at {r.acknowledged_at.strftime('%b %d %H:%M UTC')}"
+            if r.acknowledged_at and r.acknowledged_by
+            else "Pending on-call acknowledgement"
+        )
+        out.append(
+            {
+                "id": r.id,
+                "status": r.status,
+                "created_at": r.created_at.isoformat(),
+                "acknowledged_at": r.acknowledged_at.isoformat() if r.acknowledged_at else None,
+                "acknowledged_by": r.acknowledged_by,
+                "action_note": r.action_note,
+                "acknowledgement_label": ack_label,
+            }
+        )
+    return out
+
+
+def build_ui_config_payload() -> dict[str, Any]:
+    vocab = load_vocabulary_config()
+    templates_cfg = load_templates_config()
+    helplines = load_helplines_config()
+    return {
+        "checkin_scales": vocab.get("checkin_scales") or {},
+        "help_topic_options": vocab.get("help_topic_options") or [],
+        "capsule_sections": vocab.get("capsule_sections") or [],
+        "consent_scopes": vocab.get("consent_scopes") or [],
+        "integration_scopes": vocab.get("integration_scopes") or [],
+        "journey_steps": vocab.get("journey_steps") or [],
+        "closure_options": vocab.get("closure_options") or {},
+        "tour_steps": vocab.get("tour_steps") or [],
+        "allowed_sources": vocab.get("allowed_sources") or [],
+        "defaults": vocab.get("defaults") or {},
+        "desks": load_desks_config(),
+        "student_messages": templates_cfg.get("student_messages") or {},
+        "helpline_notice": helplines["notice"],
+    }
 
 
 def send_request_followup(
@@ -952,6 +1378,7 @@ def build_wellbeing_home(
             "connection": c.connection,
             "routine": c.routine,
             "financial_strain": c.financial_strain,
+            "help_topic": c.help_topic,
             "wants_support": c.wants_support,
             "has_note": bool(c.note_encrypted),
             "source": c.source,
@@ -959,11 +1386,93 @@ def build_wellbeing_home(
         for c in reversed(checkins[-8:])
     ]
 
+    latest_help_topic = latest_checkin.help_topic if latest_checkin else None
+    all_desks = load_desks_config()
+    vocab = load_vocabulary_config()
+    templates_cfg = load_templates_config()
+    sug_tpl = templates_cfg.get("suggestions") or {}
+    topic_labels = {str(o["key"]): str(o["label"]) for o in (vocab.get("help_topic_options") or [])}
+    ref_now = datetime.now(timezone.utc)
+
+    your_options: list[dict[str, Any]] = []
+    if latest_help_topic and latest_help_topic != "nothing_right_now":
+        for d in all_desks:
+            if d.get("counselling_only_if_asked") and latest_help_topic != "someone_to_talk_to":
+                continue
+            if latest_help_topic in (d.get("help_topics") or []):
+                purpose = str(d.get("purpose") or d.get("description") or "")
+                why_text = (
+                    str(sug_tpl.get("family_or_money_why", ""))
+                    if latest_help_topic == "family_or_money"
+                    else str(sug_tpl.get("generic_desk_why", "")).format(
+                        topic_label=topic_labels.get(latest_help_topic, latest_help_topic.replace("_", " ")),
+                        desk_name=d.get("name", d["department"]),
+                        desk_purpose_lower=purpose.lower(),
+                    )
+                )
+                your_options.append(
+                    {
+                        "id": d["id"],
+                        "department": d["department"],
+                        "name": d.get("name", d["department"]),
+                        "purpose": purpose,
+                        "hours": d.get("hours", ""),
+                        "location": d.get("location", ""),
+                        "category": d.get("category", "other"),
+                        "open_now": _is_desk_open_now(d, ref_now),
+                        "why_seeing_this": why_text,
+                    }
+                )
+    elif finding and finding.state in ("EMERGING", "MULTIPLE_PERSISTENT"):
+        ans = finding.clarifying_answer
+        for d in all_desks:
+            if d.get("counselling_only_if_asked") and ans != "relationships":
+                continue
+            if ans and ans in (d.get("tags") or []):
+                purpose = str(d.get("purpose") or d.get("description") or "")
+                your_options.append(
+                    {
+                        "id": d["id"],
+                        "department": d["department"],
+                        "name": d.get("name", d["department"]),
+                        "purpose": purpose,
+                        "hours": d.get("hours", ""),
+                        "location": d.get("location", ""),
+                        "category": d.get("category", "other"),
+                        "open_now": _is_desk_open_now(d, ref_now),
+                        "why_seeing_this": (
+                            f"You mentioned {ans.replace('_', ' ')} recently. "
+                            f"{d.get('name', d['department'])} handles {purpose.lower()}"
+                        ),
+                    }
+                )
+
+    officer_reviews = [
+        {
+            "id": rv.id,
+            "status": rv.status,
+            "trigger_source": rv.trigger_source,
+            "notice": str((templates_cfg.get("student_messages") or {}).get("officer_review_notice", "A support officer is reviewing this.")),
+            "target_desk": rv.target_desk,
+            "case_number": rv.case_number,
+            "assigned_owner": rv.assigned_owner,
+            "created_at": rv.created_at.isoformat(),
+        }
+        for rv in wb_db.query(OfficerReview)
+        .filter(OfficerReview.student_id == account.id, OfficerReview.status.in_(["pending", "approved", "redirected"]))
+        .order_by(OfficerReview.created_at.desc())
+        .all()
+    ]
+
     return {
         "adaptive_form": form,
         "what_we_noticed": what_we_noticed,
         "clarifying_question": clarifying_question,
         "routed_suggestion": routed_suggestion,
+        "latest_help_topic": latest_help_topic,
+        "your_options": your_options,
+        "officer_reviews": officer_reviews,
+        "urgent_requests": list_student_urgent_requests(wb_db, account),
         "series": series,
         "recent_checkins": checkin_history,
         "helpline_notice": load_helplines_config()["notice"],

@@ -37,6 +37,7 @@ class CheckIn(WellbeingBase):
     connection: Mapped[int | None] = mapped_column(Integer, nullable=True)
     routine: Mapped[int | None] = mapped_column(Integer, nullable=True)
     financial_strain: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    help_topic: Mapped[str | None] = mapped_column(String(64), nullable=True)
     wants_support: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     note_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     source: Mapped[str] = mapped_column(String(48), nullable=False)
@@ -67,6 +68,12 @@ class SupportRequest(WellbeingBase):
     redirected_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     capsule_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     capsule_sections_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    assignee: Mapped[str] = mapped_column(String(120), default="Unassigned", nullable=False)
+    followup_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closure_answer: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    closure_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closure_outcome: Mapped[str | None] = mapped_column(Text, nullable=True)
+    internal_note_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     source: Mapped[str] = mapped_column(String(48), default="Student Services desk", nullable=False)
 
 
@@ -162,3 +169,34 @@ class LoginAttempt(WellbeingBase):
     failed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class UrgentRequest(WellbeingBase):
+    __tablename__ = "urgent_requests"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    student_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    contact_ref: Mapped[str] = mapped_column(String(160), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="open", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    acknowledged_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    action_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class OfficerReview(WellbeingBase):
+    __tablename__ = "officer_reviews"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    student_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    trigger_source: Mapped[str] = mapped_column(String(48), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
+    reason: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    target_desk: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    case_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    assigned_owner: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    followup_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reviewed_by: Mapped[str | None] = mapped_column(String(120), nullable=True)

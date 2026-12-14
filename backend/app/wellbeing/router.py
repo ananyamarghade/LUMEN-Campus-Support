@@ -18,8 +18,11 @@ from backend.app.wellbeing.service import (
     attach_capsule_to_request,
     build_manager_insights,
     build_privacy_overview,
+    build_ui_config_payload,
     build_wellbeing_home,
+    create_batch_support_requests,
     create_support_request,
+    create_urgent_request,
     delete_all_student_wellbeing_data,
     detach_capsule_from_request,
     export_student_wellbeing_data,
@@ -27,6 +30,7 @@ from backend.app.wellbeing.service import (
     get_campus_directory_ranked,
     list_checkin_history,
     list_consents,
+    list_student_urgent_requests,
     send_request_followup,
     serialize_support_request,
     staff_assign_request,
@@ -36,6 +40,7 @@ from backend.app.wellbeing.service import (
     staff_respond_request,
     staff_update_status_request,
     submit_checkin,
+    submit_request_closure,
     update_consent_scope,
 )
 
@@ -54,8 +59,21 @@ class CheckInSubmitPayload(BaseModel):
     connection: int | None = None
     routine: int | None = None
     financial_strain: int | None = None
+    help_topic: str | None = None
     wants_support: bool = False
     note: str | None = None
+
+
+class BatchSupportRequestPayload(BaseModel):
+    departments: list[str]
+    category: str = ""
+    attach_capsule: bool = False
+    capsule_sections: list[str] = Field(default_factory=list)
+    detail: str = ""
+
+
+class RequestClosurePayload(BaseModel):
+    answer: str
 
 
 class WellbeingAnswerPayload(BaseModel):
@@ -156,6 +174,7 @@ def post_checkin_route(
         connection=payload.connection,
         routine=payload.routine,
         financial_strain=payload.financial_strain,
+        help_topic=payload.help_topic,
         wants_support=payload.wants_support,
         note=payload.note,
         source="Your check-in",
@@ -240,6 +259,59 @@ def detach_request_capsule_route(
     academic_db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     return detach_capsule_from_request(wb_db, academic_db, account, request_id)
+
+
+@wellbeing_router.post("/v1/wellbeing/requests/batch")
+def create_batch_requests_route(
+    payload: BatchSupportRequestPayload,
+    account: WellbeingAccount = require_policy("wellbeing_requests_batch"),
+    wb_db: Session = Depends(get_wellbeing_db),
+    academic_db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return create_batch_support_requests(
+        wb_db,
+        academic_db,
+        account,
+        departments=payload.departments,
+        category=payload.category,
+        attach_capsule=payload.attach_capsule,
+        capsule_sections=payload.capsule_sections,
+        detail=payload.detail,
+    )
+
+
+@wellbeing_router.post("/v1/wellbeing/requests/{request_id}/closure")
+def submit_request_closure_route(
+    request_id: str,
+    payload: RequestClosurePayload,
+    account: WellbeingAccount = require_policy("wellbeing_request_closure"),
+    wb_db: Session = Depends(get_wellbeing_db),
+    academic_db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return submit_request_closure(wb_db, academic_db, account, request_id, payload.answer)
+
+
+@wellbeing_router.post("/v1/wellbeing/urgent")
+def create_urgent_request_route(
+    account: WellbeingAccount = require_policy("wellbeing_urgent_create"),
+    wb_db: Session = Depends(get_wellbeing_db),
+) -> dict[str, Any]:
+    return create_urgent_request(wb_db, account)
+
+
+@wellbeing_router.get("/v1/wellbeing/urgent")
+def list_urgent_requests_route(
+    account: WellbeingAccount = require_policy("wellbeing_urgent_list"),
+    wb_db: Session = Depends(get_wellbeing_db),
+) -> dict[str, Any]:
+    return {"urgent_requests": list_student_urgent_requests(wb_db, account)}
+
+
+@wellbeing_router.get("/v1/config/ui")
+def get_ui_config_route(
+    _account: WellbeingAccount = require_policy("wellbeing_ui_config"),
+) -> dict[str, Any]:
+    return build_ui_config_payload()
 
 
 @wellbeing_router.get("/v1/wellbeing/directory")
