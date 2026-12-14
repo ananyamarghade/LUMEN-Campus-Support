@@ -5,92 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Campus Student Services Desk</title>
   <style>
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: #F7F9F8;
-      color: #0B2A3A;
-      margin: 0;
-      padding: 24px;
-    }
-    .container {
-      max-width: 1120px;
-      margin: 0 auto;
-    }
-    header {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      margin-bottom: 24px;
-      padding-bottom: 16px;
-      border-bottom: 1px solid #DCE4E1;
-    }
-    h1 {
-      font-size: 22px;
-      margin: 0 0 4px 0;
-      color: #032D42;
-    }
-    .subtitle {
-      font-size: 13px;
-      color: #4A606D;
-      margin: 0;
-    }
-    .card {
-      background: #FFFFFF;
-      border: 1px solid #DCE4E1;
-      border-radius: 12px;
-      padding: 20px;
-      margin-bottom: 20px;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 13px;
-    }
-    th, td {
-      text-align: left;
-      padding: 10px 8px;
-      border-bottom: 1px solid #DCE4E1;
-      vertical-align: top;
-    }
-    select, input, button {
-      padding: 6px 8px;
-      border-radius: 6px;
-      border: 1px solid #DCE4E1;
-      font-size: 12px;
-    }
-    button {
-      background: #032D42;
-      color: #FFFFFF;
-      border-color: #032D42;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    button.secondary {
-      background: #FFFFFF;
-      color: #0B2A3A;
-      border-color: #DCE4E1;
-    }
-    .banner {
-      padding: 10px 14px;
-      border-radius: 8px;
-      background: #EBF5EC;
-      border: 1px solid #B7E0B2;
-      font-size: 13px;
-      margin-bottom: 16px;
-    }
-    .nav-links {
-      display: flex;
-      gap: 14px;
-      align-items: center;
-      font-size: 13px;
-    }
-    .nav-links a {
-      color: #2B6CB0;
-      font-weight: 600;
-      text-decoration: none;
-    }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #F7F9F8; color: #0B2A3A; margin: 0; padding: 24px; }
+    .container { max-width: 1160px; margin: 0 auto; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid #DCE4E1; }
+    h1 { font-size: 22px; margin: 0 0 4px 0; color: #032D42; }
+    .subtitle { font-size: 13px; color: #4A606D; margin: 0; }
+    .card { background: #FFFFFF; border: 1px solid #DCE4E1; border-radius: 12px; padding: 20px; margin-bottom: 20px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #DCE4E1; vertical-align: top; }
+    select, input, textarea { padding: 6px 8px; border-radius: 6px; border: 1px solid #DCE4E1; font-size: 12px; background: #FFFFFF; }
+    button { padding: 6px 10px; border-radius: 6px; background: #032D42; color: #FFFFFF; border: 1px solid #032D42; font-size: 12px; font-weight: 600; cursor: pointer; }
+    button.secondary { background: #FFFFFF; color: #0B2A3A; border-color: #DCE4E1; }
+    .banner { padding: 10px 14px; border-radius: 8px; background: #EBF5EC; border: 1px solid #B7E0B2; font-size: 13px; margin-bottom: 16px; }
+    .nav-links { display: flex; gap: 14px; align-items: center; font-size: 13px; }
+    .nav-links a { color: #2B6CB0; font-weight: 600; text-decoration: none; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: #EBF3FA; color: #032D42; }
   </style>
 </head>
 <body>
@@ -98,13 +27,20 @@
     <header>
       <div>
         <h1>Student Services Desk Queue</h1>
-        <p class="subtitle">Departments: Counselling, Student Affairs, Financial Aid, Hostel Welfare. Role: {{ role | capitalize }}.</p>
+        <p class="subtitle">
+          Demo case-management desk.
+          {% if current_user.role in ["desk_staff", "services_staff"] and current_user.department %}
+          Scoped to <strong>{{ current_user.department }}</strong> only.
+          {% else %}
+          Desks: {{ departments | join(", ") }}.
+          {% endif %}
+          Role: {{ current_user.role }}.
+        </p>
       </div>
       <div class="nav-links">
-        <a href="/desk?role=counsellor">Counsellor View</a>
-        <a href="/desk?role=manager">Manager View</a>
+        {% if current_user.role in ["services_manager", "campus_admin", "admin"] %}
         <a href="/desk/insights">Manager Insights</a>
-        <a href="/console">Instructor &amp; Admin Console</a>
+        {% endif %}
         <form method="post" action="/logout" style="margin:0;">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
           <button type="submit" class="secondary">Sign out</button>
@@ -116,38 +52,76 @@
     <div class="banner" role="status">{{ message }}</div>
     {% endif %}
 
+    <section class="card" style="padding:14px 20px;">
+      <form method="get" action="/desk" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+        <strong style="font-size:12px;">Filter queue:</strong>
+        <select name="status">
+          <option value="">All statuses</option>
+          <option value="open" {% if filter_status == "open" %}selected{% endif %}>open</option>
+          <option value="in_progress" {% if filter_status == "in_progress" %}selected{% endif %}>in_progress</option>
+          <option value="resolved" {% if filter_status == "resolved" %}selected{% endif %}>resolved</option>
+        </select>
+        <select name="category">
+          <option value="">All categories</option>
+          {% for cat in desk_categories %}
+          <option value="{{ cat.key }}" {% if filter_category == cat.key %}selected{% endif %}>{{ cat.label }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit" class="secondary">Apply Filter</button>
+      </form>
+    </section>
+
     <section class="card">
       <table>
         <thead>
           <tr>
-            <th>Request</th>
+            <th>Request &amp; Category</th>
             <th>Student</th>
-            <th>Department & Assignee</th>
-            <th>Status & Timestamps</th>
-            <th>Actions</th>
+            <th>Desk, Owner &amp; Wait</th>
+            <th>Status &amp; Timestamps</th>
+            <th>Case Actions</th>
           </tr>
         </thead>
         <tbody>
           {% for req in requests %}
           <tr>
-            <td><strong>{{ req.id }}</strong><br />{{ req.category }}</td>
+            <td>
+              <strong>{{ req.id }}</strong><br />
+              <span class="pill">{{ req.category }}</span><br />
+              {% if req.detail %}
+              <div style="font-size:12px;color:#4A606D;margin-top:4px;">Need: {{ req.detail }}</div>
+              {% endif %}
+              {% if req.has_capsule %}
+              <div style="margin-top:6px;">
+                <a href="/desk?request_id={{ req.id }}" style="font-size:12px;color:#2B6CB0;font-weight:600;text-decoration:none;">View Case &amp; Attached Capsule</a>
+              </div>
+              {% endif %}
+            </td>
             <td>{{ req.student_name }}</td>
             <td>
               <strong>{{ req.department }}</strong><br />
-              Assignee: {{ req.assignee }}<br />
-              Redirects: {{ req.redirected_count }}
+              Owner: {{ req.assignee or "Unassigned" }}<br />
+              Redirects: {{ req.redirected_count }}<br />
+              {% if req.days_open is not none %}
+              Wait: <strong>{{ req.days_open }}d</strong>
+              {% endif %}
             </td>
             <td>
               Status: <strong>{{ req.status }}</strong><br />
               Created: {{ req.created_at }}<br />
               First reply: {{ req.first_response_at if req.first_response_at else "No reply yet" }}<br />
-              Updated: {{ req.updated_at }}
+              {% if req.followup_due_at %}
+              Follow-up due: {{ req.followup_due_at }}<br />
+              {% endif %}
+              {% if req.closure_outcome %}
+              Outcome: {{ req.closure_outcome }}
+              {% endif %}
             </td>
             <td>
               <form method="post" action="/desk/assign" style="margin-bottom:6px;display:flex;gap:4px;">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
                 <input type="hidden" name="request_id" value="{{ req.id }}" />
-                <input type="text" name="assignee" value="Meenakshi Iyer" />
+                <input type="text" name="assignee" value="{{ req.assignee if req.assignee and req.assignee != 'Unassigned' else current_user.name }}" />
                 <button type="submit">Assign</button>
               </form>
               <form method="post" action="/desk/status" style="margin-bottom:6px;display:flex;gap:4px;">
@@ -157,15 +131,15 @@
                   <option value="in_progress">in_progress</option>
                   <option value="resolved">resolved</option>
                 </select>
-                <button type="submit">Change status</button>
+                <button type="submit">Status</button>
               </form>
               <form method="post" action="/desk/followup" style="margin-bottom:6px;display:flex;gap:4px;">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
                 <input type="hidden" name="request_id" value="{{ req.id }}" />
-                <input type="hidden" name="detail" value="Counsellor reviewed follow-up" />
-                <button type="submit" class="secondary">Handle follow-up</button>
+                <input type="hidden" name="detail" value="Desk staff reviewed follow-up" />
+                <button type="submit" class="secondary">Record follow-up</button>
               </form>
-              <form method="post" action="/desk/redirect" style="display:flex;gap:4px;">
+              <form method="post" action="/desk/redirect" style="margin-bottom:6px;display:flex;gap:4px;">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
                 <input type="hidden" name="request_id" value="{{ req.id }}" />
                 <select name="department">
@@ -175,64 +149,67 @@
                 </select>
                 <button type="submit">Redirect</button>
               </form>
+              <a href="/desk?request_id={{ req.id }}" style="font-size:12px;color:#2B6CB0;font-weight:600;text-decoration:none;">Open Case Detail</a>
             </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="5">No requests currently in your desk queue.</td>
           </tr>
           {% endfor %}
         </tbody>
       </table>
     </section>
 
+    {% if selected_case %}
     <section class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-        <h2 style="margin:0;font-size:16px;">Webhook Delivery Log ({{ "Paused" if webhook_paused else "Active" }})</h2>
-        <div style="display:flex;gap:8px;">
-          {% if webhook_paused %}
-          <form method="post" action="/console/deliveries/resume" style="margin:0;">
+      <h2 style="margin-top:0;font-size:17px;">Case Detail: {{ selected_case.id }} ({{ selected_case.department }})</h2>
+      <p style="font-size:13px;color:#4A606D;">
+        <strong>Category:</strong> {{ selected_case.category }} |
+        <strong>Stated need:</strong> {{ selected_case.stated_need or "None provided" }}
+      </p>
+
+      {% if selected_capsule %}
+      <div style="background:#F7F9F8;border:1px solid #DCE4E1;border-radius:8px;padding:14px;margin-bottom:14px;">
+        <strong>Attached Context Capsule (Confirmed Sections Only: {{ selected_capsule.sections | join(", ") }})</strong>
+        <pre style="font-size:12px;white-space:pre-wrap;margin:8px 0 0 0;">{{ selected_capsule.content | tojson(indent=2) }}</pre>
+      </div>
+      {% else %}
+      <p style="font-size:12px;color:#4A606D;">No Context Capsule attached to this case.</p>
+      {% endif %}
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(260px, 1fr));gap:12px;">
+        <form method="post" action="/desk/notes" style="background:#F7F9F8;border:1px solid #DCE4E1;border-radius:8px;padding:12px;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+          <input type="hidden" name="request_id" value="{{ selected_case.id }}" />
+          <label style="display:block;font-size:12px;font-weight:600;margin-bottom:6px;">Encrypted Internal Note ({{ selected_case.department }} only)</label>
+          <textarea name="note" rows="3" style="width:100%;box-sizing:border-box;margin-bottom:8px;">{{ selected_case.internal_note or '' }}</textarea>
+          <button type="submit">Save Encrypted Note</button>
+        </form>
+
+        <div style="background:#F7F9F8;border:1px solid #DCE4E1;border-radius:8px;padding:12px;">
+          <form method="post" action="/desk/followup-due" style="margin-bottom:10px;">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-            <button type="submit">Resume Delivery</button>
+            <input type="hidden" name="request_id" value="{{ selected_case.id }}" />
+            <label style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Follow-up Due Date</label>
+            <div style="display:flex;gap:6px;">
+              <input type="date" name="followup_due_at" />
+              <button type="submit" class="secondary">Set Due</button>
+            </div>
           </form>
-          {% else %}
-          <form method="post" action="/console/deliveries/pause" style="margin:0;">
+          <form method="post" action="/desk/close">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-            <button type="submit" class="secondary">Pause Delivery</button>
+            <input type="hidden" name="request_id" value="{{ selected_case.id }}" />
+            <label style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Close Case with Outcome</label>
+            <div style="display:flex;gap:6px;">
+              <input type="text" name="outcome" placeholder="Outcome summary" style="flex:1;" required />
+              <button type="submit">Close</button>
+            </div>
           </form>
-          {% endif %}
         </div>
       </div>
-      <table>
-        <thead>
-          <tr>
-            <th>Delivery ID</th>
-            <th>Event</th>
-            <th>Status / Detail</th>
-            <th>Timestamp</th>
-            <th>Retry</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% if deliveries %}
-            {% for d in deliveries[:10] %}
-            <tr>
-              <td>{{ d.id }}</td>
-              <td>{{ d.event_type }}</td>
-              <td>{{ d.status_code if d.status_code else d.detail }}</td>
-              <td>{{ d.created_at }}</td>
-              <td>
-                <form method="post" action="/console/deliveries/{{ d.id }}/retry" style="margin:0;">
-                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-                  <button type="submit" class="secondary">Retry</button>
-                </form>
-              </td>
-            </tr>
-            {% endfor %}
-          {% else %}
-            <tr>
-              <td colspan="5">No deliveries logged yet.</td>
-            </tr>
-          {% endif %}
-        </tbody>
-      </table>
     </section>
+    {% endif %}
   </div>
 </body>
 </html>

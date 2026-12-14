@@ -1,8 +1,16 @@
 from datetime import datetime, timedelta, timezone
 
+from backend.app.wellbeing.config import load_desks_config
+
 SEMESTER_START = datetime(2026, 10, 12, 9, 0, 0, tzinfo=timezone.utc)
 INITIAL_WEEK = 8
-DESK_DEPARTMENTS = ["Counselling", "Student Affairs", "Financial Aid", "Hostel Welfare"]
+
+
+def get_desk_departments() -> list[str]:
+    return [str(d["department"]) for d in load_desks_config()]
+
+
+DESK_DEPARTMENTS = get_desk_departments()
 
 
 def week_dt(week: int, day_offset: int = 0, hour: int = 23, minute: int = 59) -> datetime:

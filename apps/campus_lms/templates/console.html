@@ -152,8 +152,10 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
           <button type="submit" class="secondary">Reset Campus Seed</button>
         </form>
-        <a href="/desk" style="font-size:12px;color:#2B6CB0;font-weight:600;text-decoration:none;">Services Desk</a>
+        {% if current_user.role in ["campus_admin", "admin"] %}
+        <a href="/admin" style="font-size:12px;color:#2B6CB0;font-weight:600;text-decoration:none;">Admin Console</a>
         <a href="/desk/insights" style="font-size:12px;color:#2B6CB0;font-weight:600;text-decoration:none;">Manager Insights</a>
+        {% endif %}
         <form method="post" action="/logout" style="margin:0;">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
           <button type="submit" class="secondary">Sign out</button>
@@ -293,6 +295,88 @@
         </tbody>
       </table>
     </section>
+
+    <section class="card">
+      <h2 style="margin-top:0;">My Courses &amp; Assignments</h2>
+      <div class="grid" style="margin-bottom:0;">
+        <div>
+          <table>
+            <thead>
+              <tr><th>Course</th><th>Title</th><th>Instructor</th></tr>
+            </thead>
+            <tbody>
+              {% for c in instructor_overview.courses %}
+              <tr><td><strong>{{ c.code }}</strong></td><td>{{ c.name }}</td><td>{{ c.instructor }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <table>
+            <thead>
+              <tr><th>Course</th><th>Assessment</th><th>Weight</th><th>Due</th></tr>
+            </thead>
+            <tbody>
+              {% for a in instructor_overview.assignments[:12] %}
+              <tr><td>{{ a.course_id }}</td><td>{{ a.title }}</td><td>{{ a.weight_pct }}%</td><td>{{ a.due_at }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <div class="grid">
+      <section class="card">
+        <h2>Gradebook</h2>
+        <table>
+          <thead>
+            <tr><th>Student</th><th>Course &amp; Assessment</th><th>Score</th></tr>
+          </thead>
+          <tbody>
+            {% for g in instructor_overview.gradebook[:15] %}
+            <tr>
+              <td>{{ g.student_name }}</td>
+              <td>{{ g.course_id }} — {{ g.assessment_title }}</td>
+              <td>{{ g.score if g.score is not none else "Pending" }} / {{ g.max_score }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card">
+        <h2>Attendance &amp; Activity</h2>
+        <table>
+          <thead>
+            <tr><th>Student</th><th>Course</th><th>Session / Status</th></tr>
+          </thead>
+          <tbody>
+            {% for att in instructor_overview.attendance[:10] %}
+            <tr>
+              <td>{{ att.student_name }}</td>
+              <td>{{ att.course_id }}</td>
+              <td>{{ att.session_id }}: {{ att.status }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        <table style="margin-top:12px;">
+          <thead>
+            <tr><th>Student</th><th>Course</th><th>Week Events</th></tr>
+          </thead>
+          <tbody>
+            {% for act in instructor_overview.activity[:10] %}
+            <tr>
+              <td>{{ act.student_name }}</td>
+              <td>{{ act.course_id }}</td>
+              <td>Week {{ act.week_index }}: {{ act.event_count }} events</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </section>
+    </div>
   </div>
 </body>
 </html>

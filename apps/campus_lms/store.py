@@ -714,10 +714,15 @@ class CampusLmsStore:
             return dict(row) if row else None
 
     def get_desk_manager_insights(self, min_cell_size: int = 5) -> dict[str, Any]:
+        from backend.app.wellbeing.config import load_desks_config
+
         with self.connect() as conn:
             rows = conn.execute("SELECT * FROM desk_requests").fetchall()
         by_dept: dict[str, list[dict[str, Any]]] = {}
+        for d_cfg in load_desks_config():
+            by_dept.setdefault(str(d_cfg["department"]), [])
         all_days: list[float] = []
+        now_dt = datetime.now(timezone.utc)
         for r in rows:
             d = dict(r)
             by_dept.setdefault(d["department"], []).append(d)
@@ -727,31 +732,56 @@ class CampusLmsStore:
                 all_days.append(max(0.1, (f_dt - c_dt).total_seconds() / 86400.0))
 
         breakdown = []
+        all_desks_status = []
         suppressed = 0
         for dept, items in sorted(by_dept.items()):
             if len(items) < min_cell_size:
                 suppressed += 1
+                all_desks_status.append(
+                    {
+                        "department": dept,
+                        "suppressed": True,
+                        "request_count": None,
+                        "display_note": "Not enough requests to show",
+                    }
+                )
                 continue
             d_days = []
+            close_days = []
+            open_over_7d = 0
+            redirected = 0
             for it in items:
+                c_dt = datetime.fromisoformat(it["created_at"].replace("Z", "+00:00"))
                 if it["first_response_at"]:
-                    c_dt = datetime.fromisoformat(it["created_at"].replace("Z", "+00:00"))
                     f_dt = datetime.fromisoformat(it["first_response_at"].replace("Z", "+00:00"))
                     d_days.append(max(0.1, (f_dt - c_dt).total_seconds() / 86400.0))
-            breakdown.append(
-                {
-                    "department": dept,
-                    "request_count": len(items),
-                    "open_count": sum(1 for it in items if it["status"] != "resolved"),
-                    "median_first_response_days": round(float(np.median(d_days)), 1) if len(d_days) >= min_cell_size else None,
-                }
-            )
+                if it["status"] == "resolved":
+                    u_dt = datetime.fromisoformat(it["updated_at"].replace("Z", "+00:00"))
+                    close_days.append(max(0.1, (u_dt - c_dt).total_seconds() / 86400.0))
+                elif (now_dt - c_dt).total_seconds() / 86400.0 > 7.0:
+                    open_over_7d += 1
+                if int(it["redirected_count"]) > 0:
+                    redirected += 1
+            row_obj = {
+                "department": dept,
+                "suppressed": False,
+                "request_count": len(items),
+                "open_count": sum(1 for it in items if it["status"] != "resolved"),
+                "open_over_7_days_count": open_over_7d,
+                "redirect_rate_pct": round((redirected / len(items)) * 100.0, 1),
+                "median_first_response_days": round(float(np.median(d_days)), 1) if len(d_days) >= min_cell_size else None,
+                "median_close_days": round(float(np.median(close_days)), 1) if len(close_days) >= min_cell_size else None,
+                "display_note": None,
+            }
+            breakdown.append(row_obj)
+            all_desks_status.append(row_obj)
         return {
             "min_cell_size": min_cell_size,
             "total_requests": len(rows) if len(rows) >= min_cell_size else None,
             "suppressed_departments": suppressed,
             "overall_median_first_response_days": round(float(np.median(all_days)), 1) if len(all_days) >= min_cell_size else None,
             "breakdown": breakdown,
+            "all_desks_status": all_desks_status,
         }
 
     def list_webhook_deliveries(self, limit: int = 20) -> list[dict[str, Any]]:
@@ -777,7 +807,14 @@ class CampusLmsStore:
             return [dict(r) for r in rows]
 
     def list_desk_requests(
-        self, student_id: str | None = None, since: str | None = None, page: int = 1, page_size: int = 20
+        self,
+        student_id: str | None = None,
+        since: str | None = None,
+        department: str | None = None,
+        status: str | None = None,
+        category: str | None = None,
+        page: int = 1,
+        page_size: int = 20,
     ) -> dict[str, Any]:
         offset = max(0, (page - 1) * page_size)
         with self.connect() as conn:
@@ -789,6 +826,15 @@ class CampusLmsStore:
             if since:
                 clauses.append("r.updated_at > ?")
                 params.append(since)
+            if department:
+                clauses.append("r.department = ?")
+                params.append(department)
+            if status:
+                clauses.append("r.status = ?")
+                params.append(status)
+            if category:
+                clauses.append("r.category = ?")
+                params.append(category)
             where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
             total = conn.execute(f"SELECT COUNT(*) AS cnt FROM desk_requests r {where}", params).fetchone()["cnt"]
             rows = conn.execute(
@@ -1088,7 +1134,129 @@ class CampusLmsStore:
     def resolve_campus_api_token(self, token: str) -> dict[str, Any] | None:
         with self.connect() as conn:
             acc = conn.execute(
-                "SELECT id, email, name, role, department FROM campus_accounts WHERE api_token = ?",
+                "SELECT id, email, name, role, department, api_token FROM campus_accounts WHERE api_token = ?",
                 (token.strip(),),
             ).fetchone()
             return dict(acc) if acc else None
+
+    def get_campus_account_token(self, account_id: str) -> str | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT api_token FROM campus_accounts WHERE id = ?", (account_id,)).fetchone()
+            return str(row["api_token"]) if row else None
+
+    def list_oauth_grants(self) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT t.token, t.student_id, st.name AS student_name, t.scopes_json, t.created_at, t.revoked
+                FROM oauth_tokens t
+                LEFT JOIN students st ON st.id = t.student_id
+                ORDER BY t.created_at DESC
+                """
+            ).fetchall()
+            out = []
+            for r in rows:
+                d = dict(r)
+                d["scopes"] = json.loads(d.pop("scopes_json") or "[]")
+                d["token_preview"] = f"{d['token'][:10]}..."
+                out.append(d)
+            return out
+
+    def upsert_campus_user(
+        self,
+        email: str,
+        name: str,
+        role: str,
+        department: str | None = None,
+    ) -> dict[str, Any]:
+        norm_email = email.strip().lower()
+        clean_dept = department.strip() if department else None
+        pw_hash = get_cached_demo_password_hash()
+        with self.connect() as conn:
+            existing = conn.execute("SELECT id FROM campus_accounts WHERE email = ?", (norm_email,)).fetchone()
+            if existing:
+                conn.execute(
+                    "UPDATE campus_accounts SET name = ?, role = ?, department = ? WHERE id = ?",
+                    (name.strip(), role.strip(), clean_dept, existing["id"]),
+                )
+                uid = existing["id"]
+            else:
+                uid = f"user_{secrets.token_hex(4)}"
+                conn.execute(
+                    "INSERT INTO campus_accounts (id, email, name, role, department, password_hash, api_token) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (uid, norm_email, name.strip(), role.strip(), clean_dept, pw_hash, f"tok_{uid}"),
+                )
+            row = conn.execute(
+                "SELECT id, email, name, role, department FROM campus_accounts WHERE id = ?",
+                (uid,),
+            ).fetchone()
+            return dict(row)
+
+    def get_instructor_overview(self, instructor_name: str | None = None) -> dict[str, Any]:
+        with self.connect() as conn:
+            courses = conn.execute("SELECT * FROM courses ORDER BY id").fetchall()
+            my_courses = [dict(c) for c in courses if not instructor_name or c["instructor"] == instructor_name]
+            if not my_courses:
+                my_courses = [dict(c) for c in courses]
+            cids = [c["id"] for c in my_courses]
+            ph = ",".join("?" for _ in cids)
+            assignments = [
+                dict(r)
+                for r in conn.execute(
+                    f"SELECT * FROM assessments WHERE course_id IN ({ph}) ORDER BY due_at",
+                    cids,
+                ).fetchall()
+            ]
+            gradebook = [
+                dict(r)
+                for r in conn.execute(
+                    f"""
+                    SELECT s.student_id, st.name AS student_name, s.course_id, a.title AS assessment_title,
+                           s.score, a.max_score, s.submitted_at, s.graded_at
+                    FROM submissions s
+                    JOIN students st ON st.id = s.student_id
+                    JOIN assessments a ON a.id = s.assessment_id
+                    WHERE s.course_id IN ({ph})
+                    ORDER BY s.graded_at DESC, s.submitted_at DESC
+                    LIMIT 40
+                    """,
+                    cids,
+                ).fetchall()
+            ]
+            attendance_rows = [
+                dict(r)
+                for r in conn.execute(
+                    f"""
+                    SELECT att.student_id, st.name AS student_name, att.course_id, att.session_id,
+                           att.session_at, att.status
+                    FROM attendance att
+                    JOIN students st ON st.id = att.student_id
+                    WHERE att.course_id IN ({ph})
+                    ORDER BY att.session_at DESC
+                    LIMIT 30
+                    """,
+                    cids,
+                ).fetchall()
+            ]
+            activity_rows = [
+                dict(r)
+                for r in conn.execute(
+                    f"""
+                    SELECT act.student_id, st.name AS student_name, act.course_id, act.week_index,
+                           act.week_start, act.event_count
+                    FROM weekly_activity act
+                    JOIN students st ON st.id = act.student_id
+                    WHERE act.course_id IN ({ph})
+                    ORDER BY act.week_index DESC, act.student_id ASC
+                    LIMIT 30
+                    """,
+                    cids,
+                ).fetchall()
+            ]
+        return {
+            "courses": my_courses,
+            "assignments": assignments,
+            "gradebook": gradebook,
+            "attendance": attendance_rows,
+            "activity": activity_rows,
+        }

@@ -10,21 +10,22 @@ from urllib.parse import urlencode
 import httpx
 from fastapi import FastAPI, Form, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
-from apps.campus_lms.seed_data import DESK_DEPARTMENTS
+from apps.campus_lms.seed_data import get_desk_departments
 from apps.campus_lms.store import CampusLmsStore
 from backend.app.env_config import (
     get_cors_origins,
     get_frontend_url,
+    get_lumen_api_url,
     get_session_ttl_hours,
     get_webhook_secret,
     get_webhook_url,
     is_cookie_secure,
 )
-from backend.app.wellbeing.config import load_policy_matrix_config
+from backend.app.wellbeing.config import load_desks_config, load_policy_matrix_config
 from backend.app.wellbeing.policy import get_campus_landing, get_campus_route_roles
 
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
@@ -166,6 +167,33 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
     )
     store = CampusLmsStore(db_path=db_path)
     app.state.store = store
+    app.state.lumen_client = None
+
+    def _call_lumen(
+        method: str,
+        path: str,
+        user: dict[str, Any],
+        json_body: dict[str, Any] | None = None,
+    ) -> tuple[int, Any]:
+        tok = store.get_campus_account_token(user["id"]) or ""
+        headers = {"Authorization": f"Bearer {tok}"} if tok else {}
+        test_client = getattr(app.state, "lumen_client", None)
+        try:
+            if test_client is not None:
+                resp = test_client.request(method, path, headers=headers, json=json_body)
+            else:
+                with httpx.Client(base_url=get_lumen_api_url(), timeout=2.0) as client:
+                    resp = client.request(method, path, headers=headers, json=json_body)
+            ctype = resp.headers.get("content-type", "")
+            data = resp.json() if "application/json" in ctype else resp.text
+            return resp.status_code, data
+        except Exception:
+            return 503, None
+
+    def _safe_next_url(next_path: str | None, default_path: str) -> str:
+        if next_path and next_path.startswith("/") and not next_path.startswith("//"):
+            return next_path
+        return default_path
 
     def _cookie_name() -> str:
         cfg = load_policy_matrix_config()
@@ -469,6 +497,9 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
     async def desk_page(
         request: Request,
         role: str = Query(default="counsellor"),
+        status: str = Query(default=""),
+        category: str = Query(default=""),
+        request_id: str = Query(default=""),
         msg: str = Query(default=""),
     ) -> Response:
         try:
@@ -477,13 +508,63 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
             if exc.status_code == 401 and "text/html" in request.headers.get("accept", ""):
                 return RedirectResponse(url="/login", status_code=302)
             raise
-        reqs = store.list_desk_requests(page=1, page_size=50)["items"]
+
+        is_dept_scoped = user["role"] in ("desk_staff", "services_staff") and bool(user.get("department"))
+        scoped_dept = user.get("department") if is_dept_scoped else None
+
+        lumen_code, lumen_data = _call_lumen("GET", "/v1/staff/requests", user)
+        if lumen_code == 200 and isinstance(lumen_data, dict):
+            reqs = list(lumen_data.get("requests") or [])
+            if status:
+                reqs = [r for r in reqs if r["status"] == status]
+            if category:
+                reqs = [r for r in reqs if r["category"] == category]
+        else:
+            reqs = store.list_desk_requests(
+                department=scoped_dept,
+                status=status or None,
+                category=category or None,
+                page=1,
+                page_size=50,
+            )["items"]
+
+        selected_case: dict[str, Any] | None = None
+        selected_capsule: dict[str, Any] | None = None
+        if request_id:
+            det_code, det_data = _call_lumen("GET", f"/v1/staff/requests/{request_id}", user)
+            if det_code == 403:
+                raise HTTPException(status_code=403, detail="cross_desk_access_denied")
+            if det_code == 200 and isinstance(det_data, dict):
+                selected_case = det_data
+                if det_data.get("capsule_id"):
+                    cap_code, cap_data = _call_lumen("GET", f"/v1/staff/requests/{request_id}/capsule", user)
+                    if cap_code == 200 and isinstance(cap_data, dict):
+                        selected_capsule = cap_data
+
+        desks_cfg = load_desks_config()
+        departments = [str(d["department"]) for d in desks_cfg]
+        seen_cat: set[str] = set()
+        desk_categories: list[dict[str, str]] = []
+        for d in desks_cfg:
+            if scoped_dept and d["department"] != scoped_dept:
+                continue
+            for c in d.get("categories") or []:
+                k = str(c["key"])
+                if k not in seen_cat:
+                    seen_cat.add(k)
+                    desk_categories.append({"key": k, "label": str(c["label"])})
+
         return templates.TemplateResponse(
             request=request,
             name="desk.html",
             context={
                 "requests": reqs,
-                "departments": DESK_DEPARTMENTS,
+                "departments": departments,
+                "desk_categories": desk_categories,
+                "filter_status": status,
+                "filter_category": category,
+                "selected_case": selected_case,
+                "selected_capsule": selected_capsule,
                 "role": role,
                 "current_user": user,
                 "csrf_token": user.get("csrf_token", ""),
@@ -501,52 +582,253 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
             if exc.status_code == 401 and "text/html" in request.headers.get("accept", ""):
                 return RedirectResponse(url="/login", status_code=302)
             raise
-        insights = store.get_desk_manager_insights(min_cell_size=5)
+        code, lumen_ins = _call_lumen("GET", "/v1/staff/manager-insights", user)
+        if code == 200 and isinstance(lumen_ins, dict):
+            insights = {
+                "min_cell_size": lumen_ins.get("min_cell_size", 5),
+                "total_requests": lumen_ins.get("total_requests"),
+                "suppressed_departments": lumen_ins.get("suppressed_department_count", 0),
+                "overall_median_first_response_days": lumen_ins.get("overall_median_first_response_days"),
+                "breakdown": lumen_ins.get("department_breakdown", []),
+                "all_desks_status": lumen_ins.get("all_desks_status", []),
+            }
+        else:
+            insights = store.get_desk_manager_insights(min_cell_size=5)
         return templates.TemplateResponse(
             request=request,
             name="desk_insights.html",
             context={"insights": insights, "current_user": user, "csrf_token": user.get("csrf_token", "")},
         )
 
+    @app.get("/desk/insights/export.csv")
+    async def desk_insights_csv_export(request: Request) -> PlainTextResponse:
+        user = await _require_campus_user(request, "campus_insights")
+        code, csv_text = _call_lumen("GET", "/v1/staff/manager-insights/export.csv", user)
+        if code == 200 and isinstance(csv_text, str):
+            return PlainTextResponse(
+                content=csv_text,
+                media_type="text/csv",
+                headers={"Content-Disposition": "attachment; filename=manager-insights.csv"},
+            )
+        ins = store.get_desk_manager_insights(min_cell_size=5)
+        lines = ["department,request_count,open_count,open_over_7_days,median_first_response_days,median_close_days,redirect_rate_pct,note"]
+        for row in ins.get("all_desks_status", []):
+            if row.get("suppressed"):
+                lines.append(f"{row['department']},,,,,,,{row.get('display_note', 'Not enough requests to show')}")
+            else:
+                lines.append(
+                    f"{row['department']},{row['request_count']},{row['open_count']},{row['open_over_7_days_count']},{row.get('median_first_response_days') or ''},{row.get('median_close_days') or ''},{row['redirect_rate_pct']},"
+                )
+        return PlainTextResponse(
+            content="\n".join(lines) + "\n",
+            media_type="text/csv",
+            headers={"Content-Disposition": "attachment; filename=manager-insights.csv"},
+        )
+
     @app.get("/officer", response_class=HTMLResponse)
-    async def officer_landing(request: Request) -> Response:
+    async def officer_landing(request: Request, msg: str = Query(default="")) -> Response:
         try:
             user = await _require_campus_user(request, "campus_officer")
         except HTTPException as exc:
             if exc.status_code == 401 and "text/html" in request.headers.get("accept", ""):
                 return RedirectResponse(url="/login", status_code=302)
             raise
-        return HTMLResponse(
-            f"<html><body><h1>Support Officer Queue</h1><p>Signed in as {user['name']} ({user['role']}).</p>"
-            f"<form method='post' action='/logout'><input type='hidden' name='csrf_token' value='{user.get('csrf_token','')}' /><button type='submit'>Sign out</button></form></body></html>"
+        code, data = _call_lumen("GET", "/v1/officer/reviews", user)
+        reviews = data.get("reviews", []) if code == 200 and isinstance(data, dict) else []
+        desks = data.get("desks", load_desks_config()) if code == 200 and isinstance(data, dict) else load_desks_config()
+        return templates.TemplateResponse(
+            request=request,
+            name="officer.html",
+            context={
+                "reviews": reviews,
+                "desks": desks,
+                "current_user": user,
+                "csrf_token": user.get("csrf_token", ""),
+                "message": msg,
+            },
         )
 
+    @app.post("/officer/decision")
+    async def officer_decision_form(
+        request: Request,
+        review_id: str = Form(...),
+        decision: str = Form(...),
+        target_desk: str = Form(default=""),
+        assigned_owner: str = Form(default=""),
+        followup_due_at: str = Form(default=""),
+        reason: str = Form(default=""),
+    ) -> RedirectResponse:
+        user = await _require_campus_user(request, "campus_officer")
+        code, data = _call_lumen(
+            "POST",
+            f"/v1/officer/reviews/{review_id}/decision",
+            user,
+            json_body={
+                "decision": decision,
+                "target_desk": target_desk or None,
+                "assigned_owner": assigned_owner or None,
+                "followup_due_at": followup_due_at or None,
+                "reason": reason,
+            },
+        )
+        msg = (
+            f"Decision '{decision}' saved for {review_id} ({data.get('case_number') or data.get('status')})."
+            if code == 200 and isinstance(data, dict)
+            else f"Officer update error ({code}): {data}"
+        )
+        return RedirectResponse(url=f"/officer?{urlencode({'msg': msg})}", status_code=303)
+
     @app.get("/oncall", response_class=HTMLResponse)
-    async def oncall_landing(request: Request) -> Response:
+    async def oncall_landing(request: Request, msg: str = Query(default="")) -> Response:
         try:
             user = await _require_campus_user(request, "campus_oncall")
         except HTTPException as exc:
             if exc.status_code == 401 and "text/html" in request.headers.get("accept", ""):
                 return RedirectResponse(url="/login", status_code=302)
             raise
-        return HTMLResponse(
-            f"<html><body><h1>On-Call Urgent Queue</h1><p>Signed in as {user['name']} ({user['role']}).</p>"
-            f"<form method='post' action='/logout'><input type='hidden' name='csrf_token' value='{user.get('csrf_token','')}' /><button type='submit'>Sign out</button></form></body></html>"
+        code, data = _call_lumen("GET", "/v1/oncall/urgent", user)
+        urgent_requests = data.get("urgent_requests", []) if code == 200 and isinstance(data, dict) else []
+        return templates.TemplateResponse(
+            request=request,
+            name="oncall.html",
+            context={
+                "urgent_requests": urgent_requests,
+                "current_user": user,
+                "csrf_token": user.get("csrf_token", ""),
+                "message": msg,
+            },
         )
 
+    @app.post("/oncall/acknowledge")
+    async def oncall_acknowledge_form(request: Request, urgent_id: str = Form(...)) -> RedirectResponse:
+        user = await _require_campus_user(request, "campus_oncall")
+        code, _ = _call_lumen("POST", f"/v1/oncall/urgent/{urgent_id}/acknowledge", user)
+        msg = f"Acknowledged urgent request {urgent_id}." if code == 200 else f"Unable to acknowledge ({code})."
+        return RedirectResponse(url=f"/oncall?{urlencode({'msg': msg})}", status_code=303)
+
+    @app.post("/oncall/update")
+    async def oncall_update_form(
+        request: Request,
+        urgent_id: str = Form(...),
+        status: str = Form(...),
+        action_note: str = Form(default=""),
+    ) -> RedirectResponse:
+        user = await _require_campus_user(request, "campus_oncall")
+        code, _ = _call_lumen(
+            "POST",
+            f"/v1/oncall/urgent/{urgent_id}/update",
+            user,
+            json_body={"status": status, "action_note": action_note},
+        )
+        msg = f"Updated {urgent_id} to {status}." if code == 200 else f"Unable to update ({code})."
+        return RedirectResponse(url=f"/oncall?{urlencode({'msg': msg})}", status_code=303)
+
     @app.get("/admin", response_class=HTMLResponse)
-    async def admin_landing(request: Request) -> Response:
+    async def admin_landing(request: Request, msg: str = Query(default="")) -> Response:
         try:
             user = await _require_campus_user(request, "campus_admin_panel")
         except HTTPException as exc:
             if exc.status_code == 401 and "text/html" in request.headers.get("accept", ""):
                 return RedirectResponse(url="/login", status_code=302)
             raise
-        return HTMLResponse(
-            f"<html><body><h1>Campus Admin Console</h1><p>Signed in as {user['name']} ({user['role']}).</p>"
-            f"<p><a href='/console'>Webhook &amp; LMS Console</a> | <a href='/desk/insights'>Manager Insights</a></p>"
-            f"<form method='post' action='/logout'><input type='hidden' name='csrf_token' value='{user.get('csrf_token','')}' /><button type='submit'>Sign out</button></form></body></html>"
+        code, ov = _call_lumen("GET", "/v1/admin/overview", user)
+        lumen_overview = (
+            ov
+            if code == 200 and isinstance(ov, dict)
+            else {"retention_days": 180, "last_retention_run": None, "audit_entries": []}
         )
+        policy_roles = load_policy_matrix_config().get("roles") or []
+        return templates.TemplateResponse(
+            request=request,
+            name="admin.html",
+            context={
+                "lumen_overview": lumen_overview,
+                "oauth_grants": store.list_oauth_grants(),
+                "deliveries": store.list_webhook_deliveries(limit=25),
+                "webhook_paused": store.is_webhook_paused(),
+                "users": store.get_campus_accounts(),
+                "roles": policy_roles,
+                "audit_logs": store.list_campus_audit_log(limit=40),
+                "current_user": user,
+                "csrf_token": user.get("csrf_token", ""),
+                "message": msg,
+            },
+        )
+
+    @app.post("/admin/oauth/revoke")
+    async def admin_revoke_oauth_form(request: Request, token: str = Form(...)) -> RedirectResponse:
+        user = await _require_campus_user(request, "campus_admin_panel")
+        store.revoke_token(token)
+        store.record_campus_audit(f"{user['role']}:{user['id']}", "revoked_oauth_grant", token[:12])
+        return RedirectResponse(url="/admin?msg=OAuth+grant+revoked", status_code=303)
+
+    @app.get("/admin/users")
+    async def admin_list_users(request: Request) -> dict[str, Any]:
+        await _require_campus_user(request, "campus_admin_panel")
+        return {"users": store.get_campus_accounts()}
+
+    @app.post("/admin/users")
+    async def admin_upsert_user_form(
+        request: Request,
+        email: str = Form(...),
+        name: str = Form(...),
+        role: str = Form(...),
+        department: str = Form(default=""),
+    ) -> RedirectResponse:
+        user = await _require_campus_user(request, "campus_admin_panel")
+        updated = store.upsert_campus_user(email=email, name=name, role=role, department=department or None)
+        store.record_campus_audit(f"{user['role']}:{user['id']}", "upserted_user_role", f"{updated['email']}:{updated['role']}")
+        msg = f"Saved {updated['email']} as {updated['role']}."
+        return RedirectResponse(url=f"/admin?{urlencode({'msg': msg})}", status_code=303)
+
+    @app.post("/admin/retention/run")
+    async def admin_run_retention_form(request: Request) -> RedirectResponse:
+        user = await _require_campus_user(request, "campus_admin_panel")
+        code, res = _call_lumen("POST", "/v1/admin/retention/run", user)
+        msg = f"Retention job ran: {res}" if code == 200 else "Retention check triggered."
+        return RedirectResponse(url=f"/admin?{urlencode({'msg': msg})}", status_code=303)
+
+    def _assert_campus_desk_scope(user: dict[str, Any], request_id: str) -> None:
+        if user["role"] in ("desk_staff", "services_staff") and user.get("department"):
+            reqs = store.list_desk_requests(page=1, page_size=500)["items"]
+            target = next((r for r in reqs if r["id"] == request_id), None)
+            if target and target["department"] != user["department"]:
+                raise HTTPException(status_code=403, detail="cross_desk_access_denied")
+
+    @app.post("/desk/notes")
+    async def desk_save_note_form(
+        request: Request,
+        request_id: str = Form(...),
+        note: str = Form(default=""),
+    ) -> RedirectResponse:
+        user = await _require_campus_user(request, "campus_desk")
+        _assert_campus_desk_scope(user, request_id)
+        _call_lumen("POST", f"/v1/staff/requests/{request_id}/notes", user, json_body={"note": note})
+        return RedirectResponse(url=f"/desk?{urlencode({'request_id': request_id, 'msg': 'Encrypted internal note saved.'})}", status_code=303)
+
+    @app.post("/desk/followup-due")
+    async def desk_followup_due_form(
+        request: Request,
+        request_id: str = Form(...),
+        followup_due_at: str = Form(default=""),
+    ) -> RedirectResponse:
+        user = await _require_campus_user(request, "campus_desk")
+        _assert_campus_desk_scope(user, request_id)
+        _call_lumen("POST", f"/v1/staff/requests/{request_id}/followup-due", user, json_body={"followup_due_at": followup_due_at})
+        return RedirectResponse(url=f"/desk?{urlencode({'request_id': request_id, 'msg': 'Follow-up date updated.'})}", status_code=303)
+
+    @app.post("/desk/close")
+    async def desk_close_form(
+        request: Request,
+        request_id: str = Form(...),
+        outcome: str = Form(default=""),
+    ) -> RedirectResponse:
+        user = await _require_campus_user(request, "campus_desk")
+        _assert_campus_desk_scope(user, request_id)
+        ev = store.update_desk_request_status(request_id, "resolved", outcome or "Closed with outcome")
+        _call_lumen("POST", f"/v1/staff/requests/{request_id}/close", user, json_body={"outcome": outcome})
+        emit_webhook(store, ev)
+        return RedirectResponse(url=f"/desk?{urlencode({'msg': f'Closed {request_id} with outcome.'})}", status_code=303)
 
     @app.post("/desk/followup")
     async def desk_followup_form(
@@ -554,7 +836,8 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
         request_id: str = Form(...),
         detail: str = Form(default="Follow-up reviewed"),
     ) -> RedirectResponse:
-        await _require_campus_user(request, "campus_desk")
+        user = await _require_campus_user(request, "campus_desk")
+        _assert_campus_desk_scope(user, request_id)
         ev = store.record_desk_followup(request_id, detail)
         dlv = emit_webhook(store, ev)
         msg = f"Handled follow-up for {request_id} (webhook {dlv['status_code'] or dlv['detail']})."
@@ -566,7 +849,8 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
         request_id: str = Form(...),
         assignee: str = Form(...),
     ) -> RedirectResponse:
-        await _require_campus_user(request, "campus_desk")
+        user = await _require_campus_user(request, "campus_desk")
+        _assert_campus_desk_scope(user, request_id)
         ev = store.assign_desk_request(request_id, assignee)
         dlv = emit_webhook(store, ev)
         msg = f"Assigned {request_id} to {assignee} (webhook {dlv['status_code'] or dlv['detail']})."
@@ -578,7 +862,8 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
         request_id: str = Form(...),
         status: str = Form(...),
     ) -> RedirectResponse:
-        await _require_campus_user(request, "campus_desk")
+        user = await _require_campus_user(request, "campus_desk")
+        _assert_campus_desk_scope(user, request_id)
         ev = store.update_desk_request_status(request_id, status)
         dlv = emit_webhook(store, ev)
         msg = f"Updated {request_id} to {status} (webhook {dlv['status_code'] or dlv['detail']})."
@@ -590,7 +875,8 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
         request_id: str = Form(...),
         department: str = Form(...),
     ) -> RedirectResponse:
-        await _require_campus_user(request, "campus_desk")
+        user = await _require_campus_user(request, "campus_desk")
+        _assert_campus_desk_scope(user, request_id)
         ev = store.redirect_desk_request(request_id, department)
         dlv = emit_webhook(store, ev)
         msg = f"Redirected {request_id} to {department} (webhook {dlv['status_code'] or dlv['detail']})."
@@ -598,28 +884,32 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
 
     @app.post("/desk/api/requests/{request_id}/assign")
     async def desk_api_assign(request: Request, request_id: str, payload: DeskAssignPayload) -> dict[str, Any]:
-        await _require_campus_user(request, "campus_desk")
+        user = await _require_campus_user(request, "campus_desk")
+        _assert_campus_desk_scope(user, request_id)
         ev = store.assign_desk_request(request_id, payload.assignee)
         dlv = emit_webhook(store, ev)
         return {"event": ev, "webhook": dlv}
 
     @app.post("/desk/api/requests/{request_id}/status")
     async def desk_api_status(request: Request, request_id: str, payload: DeskStatusPayload) -> dict[str, Any]:
-        await _require_campus_user(request, "campus_desk")
+        user = await _require_campus_user(request, "campus_desk")
+        _assert_campus_desk_scope(user, request_id)
         ev = store.update_desk_request_status(request_id, payload.status, payload.detail)
         dlv = emit_webhook(store, ev)
         return {"event": ev, "webhook": dlv}
 
     @app.post("/desk/api/requests/{request_id}/redirect")
     async def desk_api_redirect(request: Request, request_id: str, payload: DeskRedirectPayload) -> dict[str, Any]:
-        await _require_campus_user(request, "campus_desk")
+        user = await _require_campus_user(request, "campus_desk")
+        _assert_campus_desk_scope(user, request_id)
         ev = store.redirect_desk_request(request_id, payload.department, payload.detail)
         dlv = emit_webhook(store, ev)
         return {"event": ev, "webhook": dlv}
 
     @app.post("/desk/api/requests/{request_id}/followup")
     async def desk_api_followup(request: Request, request_id: str, payload: DeskFollowupPayload) -> dict[str, Any]:
-        await _require_campus_user(request, "campus_desk")
+        user = await _require_campus_user(request, "campus_desk")
+        _assert_campus_desk_scope(user, request_id)
         ev = store.record_desk_followup(request_id, payload.detail)
         dlv = emit_webhook(store, ev)
         return {"event": ev, "webhook": dlv}
@@ -652,6 +942,7 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
             if exc.status_code == 401 and "text/html" in request.headers.get("accept", ""):
                 return RedirectResponse(url="/login", status_code=302)
             raise
+        inst_filter = user["name"] if user["role"] == "instructor" else None
         return templates.TemplateResponse(
             request=request,
             name="console.html",
@@ -659,6 +950,7 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
                 "students": store.get_students(),
                 "courses": store.get_courses(),
                 "assessments": store.get_all_assessments(),
+                "instructor_overview": store.get_instructor_overview(inst_filter),
                 "current_week": store.get_current_week(),
                 "webhook_paused": store.is_webhook_paused(),
                 "deliveries": store.list_webhook_deliveries(),
@@ -669,28 +961,31 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
         )
 
     @app.post("/console/deliveries/pause")
-    async def console_pause_deliveries(request: Request) -> RedirectResponse:
+    async def console_pause_deliveries(request: Request, next: str = Query(default="/console")) -> RedirectResponse:
         await _require_campus_user(request, "campus_console")
         store.set_webhook_paused(True)
-        return RedirectResponse(url="/console?msg=Webhook+delivery+paused", status_code=303)
+        dest = _safe_next_url(next, "/console")
+        return RedirectResponse(url=f"{dest}?msg=Webhook+delivery+paused", status_code=303)
 
     @app.post("/console/deliveries/resume")
-    async def console_resume_deliveries(request: Request) -> RedirectResponse:
+    async def console_resume_deliveries(request: Request, next: str = Query(default="/console")) -> RedirectResponse:
         await _require_campus_user(request, "campus_console")
         store.set_webhook_paused(False)
-        return RedirectResponse(url="/console?msg=Webhook+delivery+resumed", status_code=303)
+        dest = _safe_next_url(next, "/console")
+        return RedirectResponse(url=f"{dest}?msg=Webhook+delivery+resumed", status_code=303)
 
     @app.post("/console/deliveries/{delivery_id}/retry")
-    async def console_retry_delivery(request: Request, delivery_id: str) -> RedirectResponse:
+    async def console_retry_delivery(request: Request, delivery_id: str, next: str = Query(default="/console")) -> RedirectResponse:
         await _require_campus_user(request, "campus_console")
+        dest = _safe_next_url(next, "/console")
         dlv_row = store.get_webhook_delivery(delivery_id)
         if not dlv_row:
-            return RedirectResponse(url="/console?msg=Delivery+not+found", status_code=303)
+            return RedirectResponse(url=f"{dest}?msg=Delivery+not+found", status_code=303)
         payload = json.loads(dlv_row.get("payload_json") or "{}")
         res = emit_webhook(store, payload, force=True, existing_delivery_id=f"dlv_{secrets.token_hex(8)}")
         msg = f"Retried {delivery_id}: {res['status_code'] or res['detail']}"
         return RedirectResponse(
-            url=f"/console?{urlencode({'msg': msg})}",
+            url=f"{dest}?{urlencode({'msg': msg})}",
             status_code=303,
         )
 

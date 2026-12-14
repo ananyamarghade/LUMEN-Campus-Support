@@ -5,47 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Student Services Manager Insights</title>
   <style>
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: #F7F9F8;
-      color: #0B2A3A;
-      margin: 0;
-      padding: 24px;
-    }
-    .container {
-      max-width: 960px;
-      margin: 0 auto;
-    }
-    header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 24px;
-      padding-bottom: 16px;
-      border-bottom: 1px solid #DCE4E1;
-    }
-    h1 {
-      font-size: 22px;
-      margin: 0 0 4px 0;
-      color: #032D42;
-    }
-    .card {
-      background: #FFFFFF;
-      border: 1px solid #DCE4E1;
-      border-radius: 12px;
-      padding: 20px;
-      margin-bottom: 16px;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 13px;
-    }
-    th, td {
-      text-align: left;
-      padding: 10px 8px;
-      border-bottom: 1px solid #DCE4E1;
-    }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #F7F9F8; color: #0B2A3A; margin: 0; padding: 24px; }
+    .container { max-width: 1080px; margin: 0 auto; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid #DCE4E1; }
+    h1 { font-size: 22px; margin: 0 0 4px 0; color: #032D42; }
+    .card { background: #FFFFFF; border: 1px solid #DCE4E1; border-radius: 12px; padding: 20px; margin-bottom: 16px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #DCE4E1; }
+    .bar-track { height: 10px; background: #E9EFEC; border-radius: 999px; overflow: hidden; min-width: 80px; }
+    .bar-fill { height: 10px; background: #2B6CB0; }
   </style>
 </head>
 <body>
@@ -53,11 +21,14 @@
     <header>
       <div>
         <h1>Student Services Manager Insights</h1>
-        <p style="font-size:13px;color:#4A606D;margin:0;">Counts and median response times only. Breakdowns smaller than {{ insights.min_cell_size }} requests are suppressed.</p>
+        <p style="font-size:13px;color:#4A606D;margin:0;">Counts and median response times only. Breakdowns smaller than {{ insights.min_cell_size }} requests are suppressed. Zero student identities shown.</p>
       </div>
       <div style="display:flex;gap:12px;font-size:13px;align-items:center;">
-        <a href="/desk?role=manager" style="color:#2B6CB0;font-weight:600;text-decoration:none;">Services Queue</a>
-        <a href="/console" style="color:#2B6CB0;font-weight:600;text-decoration:none;">Instructor Console</a>
+        <a href="/desk/insights/export.csv" style="color:#2B6CB0;font-weight:600;text-decoration:none;">Export CSV</a>
+        <a href="/desk" style="color:#2B6CB0;font-weight:600;text-decoration:none;">Services Queue</a>
+        {% if current_user.role in ["campus_admin", "admin"] %}
+        <a href="/admin" style="color:#2B6CB0;font-weight:600;text-decoration:none;">Admin Console</a>
+        {% endif %}
         <form method="post" action="/logout" style="margin:0;">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
           <button type="submit" style="padding:6px 10px;border-radius:6px;border:1px solid #DCE4E1;background:#FFFFFF;color:#0B2A3A;font-size:12px;font-weight:600;cursor:pointer;">Sign out</button>
@@ -68,43 +39,60 @@
     <section class="card">
       <p style="font-size:14px;margin:0 0 8px 0;">
         <strong>Total requests:</strong>
-        {{ insights.total_requests if insights.total_requests is not none else "Suppressed (fewer than " ~ insights.min_cell_size ~ " requests)" }}
+        {{ insights.total_requests if insights.total_requests is not none else "Not enough requests to show (fewer than " ~ insights.min_cell_size ~ " requests)" }}
       </p>
       <p style="font-size:14px;margin:0 0 8px 0;">
         <strong>Overall median first response (days):</strong>
-        {{ insights.overall_median_first_response_days if insights.overall_median_first_response_days is not none else "Suppressed" }}
+        {{ insights.overall_median_first_response_days if insights.overall_median_first_response_days is not none else "Not enough requests to show" }}
       </p>
       <p style="font-size:13px;color:#4A606D;margin:0;">
-        Departments suppressed below cell threshold: {{ insights.suppressed_departments }}
+        Departments suppressed below cell threshold ({{ insights.min_cell_size }}): {{ insights.suppressed_departments }}
       </p>
     </section>
 
     <section class="card">
-      <h2 style="font-size:16px;margin:0 0 12px 0;">Department Breakdown</h2>
-      {% if insights.breakdown %}
+      <h2 style="font-size:16px;margin:0 0 12px 0;">Per-Desk Metrics (Configured Desks)</h2>
       <table>
         <thead>
           <tr>
             <th>Department</th>
-            <th>Request Count</th>
-            <th>Open Count</th>
-            <th>Median First Reply (days)</th>
+            <th>Requests</th>
+            <th>Open (&gt;7d)</th>
+            <th>Median Reply (days)</th>
+            <th>Median Close (days)</th>
+            <th>Redirect Rate</th>
+            <th>Closure Answers (Y/P/N)</th>
           </tr>
         </thead>
         <tbody>
-          {% for row in insights.breakdown %}
+          {% for row in insights.all_desks_status %}
           <tr>
-            <td>{{ row.department }}</td>
+            <td><strong>{{ row.department }}</strong></td>
+            {% if row.suppressed %}
+            <td colspan="6" style="color:#4A606D;">{{ row.display_note }}</td>
+            {% else %}
             <td>{{ row.request_count }}</td>
-            <td>{{ row.open_count }}</td>
-            <td>{{ row.median_first_response_days if row.median_first_response_days is not none else "Suppressed" }}</td>
+            <td>{{ row.open_count }} ({{ row.open_over_7_days_count }} &gt;7d)</td>
+            <td>
+              {{ row.median_first_response_days if row.median_first_response_days is not none else "Not enough requests to show" }}
+              {% if row.median_first_response_days is not none %}
+              <div class="bar-track" style="margin-top:4px;"><div class="bar-fill" style="width:{{ [row.median_first_response_days * 12, 100] | min }}%;"></div></div>
+              {% endif %}
+            </td>
+            <td>{{ row.median_close_days if row.median_close_days is not none else "Not enough requests to show" }}</td>
+            <td>{{ row.redirect_rate_pct }}%</td>
+            <td>
+              {% if row.closure_counts %}
+              {{ row.closure_counts.yes }} / {{ row.closure_counts.partly }} / {{ row.closure_counts.no }}
+              {% else %}
+              0 / 0 / 0
+              {% endif %}
+            </td>
+            {% endif %}
           </tr>
           {% endfor %}
         </tbody>
       </table>
-      {% else %}
-      <p style="font-size:13px;color:#4A606D;margin:0;">No individual department has reached {{ insights.min_cell_size }} requests yet.</p>
-      {% endif %}
     </section>
   </div>
 </body>

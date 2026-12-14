@@ -31,7 +31,13 @@ def get_campus_lms_url() -> str:
 
 def get_lumen_api_url() -> str:
     load_dotenv_once()
-    return os.environ.get("LUMEN_API_URL", "http://127.0.0.1:8000").rstrip("/")
+    explicit = os.environ.get("LUMEN_API_URL", "").strip()
+    if explicit:
+        return explicit.rstrip("/")
+    wh = os.environ.get("LUMEN_WEBHOOK_URL", "").strip()
+    if "/v1/" in wh:
+        return wh.split("/v1/", 1)[0].rstrip("/")
+    return "http://127.0.0.1:8000"
 
 
 def get_frontend_url() -> str:

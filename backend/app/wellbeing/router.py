@@ -1,7 +1,8 @@
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -14,15 +15,19 @@ from backend.app.wellbeing.retention import run_retention_cleanup
 from backend.app.wellbeing.security import verify_password
 from backend.app.wellbeing.service import (
     _desk_typical_response_days,
+    acknowledge_urgent_request,
     answer_wellbeing_question,
     attach_capsule_to_request,
+    build_admin_overview,
     build_manager_insights,
+    build_manager_insights_csv,
     build_privacy_overview,
     build_ui_config_payload,
     build_wellbeing_home,
     create_batch_support_requests,
     create_support_request,
     create_urgent_request,
+    decide_officer_review,
     delete_all_student_wellbeing_data,
     detach_capsule_from_request,
     export_student_wellbeing_data,
@@ -30,18 +35,26 @@ from backend.app.wellbeing.service import (
     get_campus_directory_ranked,
     list_checkin_history,
     list_consents,
+    list_officer_reviews,
+    list_oncall_urgent,
     list_student_urgent_requests,
     send_request_followup,
     serialize_support_request,
     staff_assign_request,
+    staff_close_request_outcome,
+    staff_get_request_detail,
+    staff_list_desk_requests,
     staff_read_attached_capsule,
     staff_redirect_request,
     staff_resolve_request,
     staff_respond_request,
+    staff_save_internal_note,
+    staff_set_followup_due,
     staff_update_status_request,
     submit_checkin,
     submit_request_closure,
     update_consent_scope,
+    update_urgent_request,
 )
 
 wellbeing_router = APIRouter()
@@ -117,6 +130,31 @@ class StaffAssignPayload(BaseModel):
 class StaffStatusPayload(BaseModel):
     status: str
     detail: str = ""
+
+
+class StaffInternalNotePayload(BaseModel):
+    note: str = ""
+
+
+class StaffFollowupDuePayload(BaseModel):
+    followup_due_at: str | None = None
+
+
+class StaffCloseOutcomePayload(BaseModel):
+    outcome: str = ""
+
+
+class OfficerDecisionPayload(BaseModel):
+    decision: str
+    target_desk: str | None = None
+    assigned_owner: str | None = None
+    followup_due_at: str | None = None
+    reason: str = ""
+
+
+class OncallUpdatePayload(BaseModel):
+    status: str
+    action_note: str = ""
 
 
 @wellbeing_router.post("/v1/wellbeing/auth/login")
@@ -418,32 +456,55 @@ def delete_privacy_data_route(
 
 @wellbeing_router.get("/v1/staff/requests")
 def staff_list_requests_route(
+    status: str | None = Query(default=None),
+    category: str | None = Query(default=None),
     staff: WellbeingAccount = require_policy("staff_requests_list"),
     wb_db: Session = Depends(get_wellbeing_db),
 ) -> dict[str, Any]:
-    reqs = wb_db.query(SupportRequest).order_by(SupportRequest.created_at.desc()).all()
-    now = datetime.now(timezone.utc)
-    items = []
-    for r in reqs:
-        c_at = r.created_at.replace(tzinfo=timezone.utc) if r.created_at.tzinfo is None else r.created_at
-        items.append(
-            {
-                "id": r.id,
-                "student_id": r.student_id,
-                "department": r.department,
-                "category": r.category,
-                "status": r.status,
-                "created_at": r.created_at.isoformat(),
-                "first_response_at": r.first_response_at.isoformat() if r.first_response_at else None,
-                "days_open": round((now - c_at).total_seconds() / 86400.0, 1),
-                "redirected_count": r.redirected_count,
-                "has_capsule": bool(r.capsule_id),
-                "source": r.source,
-            }
-        )
-    record_audit(wb_db, actor=f"{staff.role}:{staff.id}", action="staff_listed_requests", target=str(len(items)))
-    wb_db.commit()
-    return {"requests": items}
+    return staff_list_desk_requests(wb_db, staff, status_filter=status, category_filter=category)
+
+
+@wellbeing_router.get("/v1/staff/requests/{request_id}")
+def staff_get_request_detail_route(
+    request_id: str,
+    staff: WellbeingAccount = require_policy("staff_request_detail"),
+    wb_db: Session = Depends(get_wellbeing_db),
+    academic_db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return staff_get_request_detail(wb_db, academic_db, staff, request_id)
+
+
+@wellbeing_router.post("/v1/staff/requests/{request_id}/notes")
+def staff_save_note_route(
+    request_id: str,
+    payload: StaffInternalNotePayload,
+    staff: WellbeingAccount = require_policy("staff_request_note_save"),
+    wb_db: Session = Depends(get_wellbeing_db),
+    academic_db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return staff_save_internal_note(wb_db, academic_db, staff, request_id, payload.note)
+
+
+@wellbeing_router.post("/v1/staff/requests/{request_id}/followup-due")
+def staff_set_followup_due_route(
+    request_id: str,
+    payload: StaffFollowupDuePayload,
+    staff: WellbeingAccount = require_policy("staff_request_followup_due"),
+    wb_db: Session = Depends(get_wellbeing_db),
+    academic_db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return staff_set_followup_due(wb_db, academic_db, staff, request_id, payload.followup_due_at)
+
+
+@wellbeing_router.post("/v1/staff/requests/{request_id}/close")
+def staff_close_outcome_route(
+    request_id: str,
+    payload: StaffCloseOutcomePayload,
+    staff: WellbeingAccount = require_policy("staff_request_close_outcome"),
+    wb_db: Session = Depends(get_wellbeing_db),
+    academic_db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return staff_close_request_outcome(wb_db, academic_db, staff, request_id, payload.outcome)
 
 
 @wellbeing_router.post("/v1/staff/requests/{request_id}/assign")
@@ -525,6 +586,84 @@ def staff_manager_insights_route(
     wb_db: Session = Depends(get_wellbeing_db),
 ) -> dict[str, Any]:
     return build_manager_insights(wb_db, mgr, min_cell_size=5)
+
+
+@wellbeing_router.get("/v1/staff/manager-insights/export.csv")
+def staff_manager_insights_csv_route(
+    mgr: WellbeingAccount = require_policy("staff_manager_insights_csv"),
+    wb_db: Session = Depends(get_wellbeing_db),
+) -> PlainTextResponse:
+    csv_body = build_manager_insights_csv(wb_db, mgr, min_cell_size=5)
+    return PlainTextResponse(
+        content=csv_body,
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=manager-insights.csv"},
+    )
+
+
+@wellbeing_router.get("/v1/officer/reviews")
+def officer_reviews_list_route(
+    officer: WellbeingAccount = require_policy("officer_reviews_list"),
+    wb_db: Session = Depends(get_wellbeing_db),
+    academic_db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return list_officer_reviews(wb_db, academic_db, officer)
+
+
+@wellbeing_router.post("/v1/officer/reviews/{review_id}/decision")
+def officer_review_decision_route(
+    review_id: str,
+    payload: OfficerDecisionPayload,
+    officer: WellbeingAccount = require_policy("officer_review_decision"),
+    wb_db: Session = Depends(get_wellbeing_db),
+    academic_db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return decide_officer_review(
+        wb_db,
+        academic_db,
+        officer,
+        review_id=review_id,
+        decision=payload.decision,
+        target_desk=payload.target_desk,
+        assigned_owner=payload.assigned_owner,
+        followup_due_at=payload.followup_due_at,
+        reason=payload.reason,
+    )
+
+
+@wellbeing_router.get("/v1/oncall/urgent")
+def oncall_urgent_list_route(
+    responder: WellbeingAccount = require_policy("oncall_urgent_list"),
+    wb_db: Session = Depends(get_wellbeing_db),
+) -> dict[str, Any]:
+    return list_oncall_urgent(wb_db, responder)
+
+
+@wellbeing_router.post("/v1/oncall/urgent/{urgent_id}/acknowledge")
+def oncall_urgent_acknowledge_route(
+    urgent_id: str,
+    responder: WellbeingAccount = require_policy("oncall_urgent_acknowledge"),
+    wb_db: Session = Depends(get_wellbeing_db),
+) -> dict[str, Any]:
+    return acknowledge_urgent_request(wb_db, responder, urgent_id)
+
+
+@wellbeing_router.post("/v1/oncall/urgent/{urgent_id}/update")
+def oncall_urgent_update_route(
+    urgent_id: str,
+    payload: OncallUpdatePayload,
+    responder: WellbeingAccount = require_policy("oncall_urgent_update"),
+    wb_db: Session = Depends(get_wellbeing_db),
+) -> dict[str, Any]:
+    return update_urgent_request(wb_db, responder, urgent_id, payload.status, payload.action_note)
+
+
+@wellbeing_router.get("/v1/admin/overview")
+def admin_overview_route(
+    admin: WellbeingAccount = require_policy("admin_overview"),
+    wb_db: Session = Depends(get_wellbeing_db),
+) -> dict[str, Any]:
+    return build_admin_overview(wb_db, admin)
 
 
 @wellbeing_router.post("/v1/admin/retention/run")

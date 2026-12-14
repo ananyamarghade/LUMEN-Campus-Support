@@ -1,3 +1,5 @@
+import csv
+import io
 import json
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -8,7 +10,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from backend.app.engine.capsule import ALLOWED_SECTIONS, create_context_capsule
-from backend.app.models import CapsuleAccessLog, ContextCapsule
+from backend.app.models import CapsuleAccessLog, ContextCapsule, Course, Finding, Student
 from backend.app.sse import broker
 from backend.app.wellbeing.config import (
     load_campus_directory_config,
@@ -33,6 +35,7 @@ from backend.app.wellbeing.models import (
     SupportRequestEvent,
     UrgentRequest,
     WellbeingAccount,
+    WellbeingAuditLog,
     WellbeingEvidence,
     WellbeingFinding,
 )
@@ -1018,6 +1021,200 @@ def detach_capsule_from_request(
     return serialize_support_request(wb_db, academic_db, req, _desk_typical_response_days(wb_db), now=now)
 
 
+def _assert_staff_desk_access(staff: WellbeingAccount, req: SupportRequest) -> None:
+    if staff.role in ("desk_staff", "services_staff") and staff.department:
+        if req.department != staff.department:
+            raise HTTPException(status_code=403, detail="cross_desk_access_denied")
+
+
+def _read_desk_internal_note(req: SupportRequest, department: str) -> str:
+    raw = decrypt_note(req.internal_note_encrypted)
+    if not raw:
+        return ""
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict):
+            return str(parsed.get(department, ""))
+    except Exception:
+        return ""
+    return ""
+
+
+def _write_desk_internal_note(req: SupportRequest, department: str, note: str) -> None:
+    raw = decrypt_note(req.internal_note_encrypted)
+    notes_map: dict[str, str] = {}
+    if raw:
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                notes_map = {str(k): str(v) for k, v in parsed.items()}
+        except Exception:
+            notes_map = {}
+    notes_map[department] = note.strip()
+    req.internal_note_encrypted = encrypt_note(json.dumps(notes_map))
+
+
+def staff_list_desk_requests(
+    wb_db: Session,
+    staff: WellbeingAccount,
+    status_filter: str | None = None,
+    category_filter: str | None = None,
+) -> dict[str, Any]:
+    q = wb_db.query(SupportRequest)
+    if staff.role in ("desk_staff", "services_staff") and staff.department:
+        q = q.filter(SupportRequest.department == staff.department)
+    if status_filter:
+        q = q.filter(SupportRequest.status == status_filter)
+    if category_filter:
+        q = q.filter(SupportRequest.category == category_filter)
+    reqs = q.order_by(SupportRequest.created_at.desc()).all()
+    now = datetime.now(timezone.utc)
+    typical = _desk_typical_response_days(wb_db)
+    acct_map = {a.id: a.name for a in wb_db.query(WellbeingAccount).all()}
+    items = []
+    for r in reqs:
+        c_at = _as_utc(r.created_at) or now
+        days_open = round((now - c_at).total_seconds() / 86400.0, 1)
+        tip = typical.get(r.department)
+        items.append(
+            {
+                "id": r.id,
+                "student_id": r.student_id,
+                "student_name": acct_map.get(r.student_id, r.student_id),
+                "department": r.department,
+                "category": r.category,
+                "status": r.status,
+                "assignee": r.assignee,
+                "followup_due_at": r.followup_due_at.isoformat() if r.followup_due_at else None,
+                "closure_outcome": r.closure_outcome,
+                "closure_answer": r.closure_answer,
+                "created_at": r.created_at.isoformat(),
+                "first_response_at": r.first_response_at.isoformat() if r.first_response_at else None,
+                "days_open": days_open,
+                "typical_first_response_days": tip,
+                "exceeded_typical": bool(r.first_response_at is None and tip is not None and days_open > tip),
+                "redirected_count": r.redirected_count,
+                "has_capsule": bool(r.capsule_id),
+                "capsule_sections": json.loads(r.capsule_sections_json or "[]"),
+                "source": r.source,
+            }
+        )
+    record_audit(wb_db, actor=f"{staff.role}:{staff.id}", action="staff_listed_requests", target=f"{staff.department or 'all'}:{len(items)}")
+    wb_db.commit()
+    return {"requests": items, "department": staff.department, "typical_by_desk": typical}
+
+
+def staff_get_request_detail(
+    wb_db: Session,
+    academic_db: Session | None,
+    staff: WellbeingAccount,
+    request_id: str,
+) -> dict[str, Any]:
+    req = wb_db.query(SupportRequest).filter(SupportRequest.id == request_id).first()
+    if not req:
+        raise HTTPException(status_code=404, detail="support_request_not_found")
+    _assert_staff_desk_access(staff, req)
+    serialized = serialize_support_request(wb_db, academic_db, req, _desk_typical_response_days(wb_db))
+    events = (
+        wb_db.query(SupportRequestEvent)
+        .filter(SupportRequestEvent.request_id == req.id)
+        .order_by(SupportRequestEvent.occurred_at.asc())
+        .all()
+    )
+    stated_need = events[0].detail if events else ""
+    note_dept = staff.department if staff.role in ("desk_staff", "services_staff") and staff.department else req.department
+    internal_note = _read_desk_internal_note(req, note_dept) if staff.role in ("desk_staff", "services_staff") else ""
+    record_audit(wb_db, actor=f"{staff.role}:{staff.id}", action="staff_read_request", target=f"{req.id}:{req.department}")
+    wb_db.commit()
+    serialized["stated_need"] = stated_need
+    serialized["internal_note"] = internal_note
+    return serialized
+
+
+def staff_save_internal_note(
+    wb_db: Session,
+    academic_db: Session | None,
+    staff: WellbeingAccount,
+    request_id: str,
+    note: str,
+) -> dict[str, Any]:
+    req = wb_db.query(SupportRequest).filter(SupportRequest.id == request_id).first()
+    if not req:
+        raise HTTPException(status_code=404, detail="support_request_not_found")
+    _assert_staff_desk_access(staff, req)
+    dept = staff.department or req.department
+    _write_desk_internal_note(req, dept, note)
+    req.updated_at = datetime.now(timezone.utc)
+    record_audit(wb_db, actor=f"{staff.role}:{staff.id}", action="staff_saved_internal_note", target=f"{req.id}:{dept}")
+    wb_db.commit()
+    return {"id": req.id, "department": dept, "internal_note": _read_desk_internal_note(req, dept)}
+
+
+def staff_set_followup_due(
+    wb_db: Session,
+    academic_db: Session | None,
+    staff: WellbeingAccount,
+    request_id: str,
+    followup_due_at: str | None,
+) -> dict[str, Any]:
+    req = wb_db.query(SupportRequest).filter(SupportRequest.id == request_id).first()
+    if not req:
+        raise HTTPException(status_code=404, detail="support_request_not_found")
+    _assert_staff_desk_access(staff, req)
+    parsed: datetime | None = None
+    if followup_due_at and followup_due_at.strip():
+        try:
+            raw = followup_due_at.strip().replace("Z", "+00:00")
+            parsed = datetime.fromisoformat(raw)
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="invalid_followup_date") from exc
+    req.followup_due_at = parsed
+    req.updated_at = datetime.now(timezone.utc)
+    record_audit(wb_db, actor=f"{staff.role}:{staff.id}", action="staff_set_followup_due", target=req.id)
+    wb_db.commit()
+    broker.publish(req.student_id, "request_updated", {"student_id": req.student_id, "request_id": req.id})
+    return serialize_support_request(wb_db, academic_db, req, _desk_typical_response_days(wb_db))
+
+
+def staff_close_request_outcome(
+    wb_db: Session,
+    academic_db: Session | None,
+    staff: WellbeingAccount,
+    request_id: str,
+    outcome: str,
+) -> dict[str, Any]:
+    req = wb_db.query(SupportRequest).filter(SupportRequest.id == request_id).first()
+    if not req:
+        raise HTTPException(status_code=404, detail="support_request_not_found")
+    _assert_staff_desk_access(staff, req)
+    now = datetime.now(timezone.utc)
+    if req.first_response_at is None:
+        req.first_response_at = now
+    clean_outcome = outcome.strip() or f"Closed by {req.department}."
+    req.status = "resolved"
+    req.closure_outcome = clean_outcome
+    req.closure_answer = None
+    req.updated_at = now
+    wb_db.add(
+        SupportRequestEvent(
+            request_id=req.id,
+            event_type="resolved",
+            occurred_at=now,
+            department=req.department,
+            detail=clean_outcome,
+            source="Student Services desk",
+        )
+    )
+    record_audit(wb_db, actor=f"{staff.role}:{staff.id}", action="staff_closed_outcome", target=req.id)
+    wb_db.commit()
+    recompute_wellbeing_for_student(wb_db, req.student_id, academic_db=academic_db, ref_now=now)
+    wb_db.commit()
+    broker.publish(req.student_id, "request_updated", {"student_id": req.student_id, "request_id": req.id, "status": "resolved"})
+    return serialize_support_request(wb_db, academic_db, req, _desk_typical_response_days(wb_db), now=now)
+
+
 def staff_respond_request(
     wb_db: Session,
     academic_db: Session | None,
@@ -1028,6 +1225,7 @@ def staff_respond_request(
     req = wb_db.query(SupportRequest).filter(SupportRequest.id == request_id).first()
     if not req:
         raise HTTPException(status_code=404, detail="support_request_not_found")
+    _assert_staff_desk_access(staff, req)
     now = datetime.now(timezone.utc)
     if req.first_response_at is None:
         req.first_response_at = now
@@ -1062,6 +1260,7 @@ def staff_redirect_request(
     req = wb_db.query(SupportRequest).filter(SupportRequest.id == request_id).first()
     if not req:
         raise HTTPException(status_code=404, detail="support_request_not_found")
+    _assert_staff_desk_access(staff, req)
     now = datetime.now(timezone.utc)
     old_dept = req.department
     req.department = new_department
@@ -1097,6 +1296,7 @@ def staff_resolve_request(
     req = wb_db.query(SupportRequest).filter(SupportRequest.id == request_id).first()
     if not req:
         raise HTTPException(status_code=404, detail="support_request_not_found")
+    _assert_staff_desk_access(staff, req)
     now = datetime.now(timezone.utc)
     if req.first_response_at is None:
         req.first_response_at = now
@@ -1130,7 +1330,10 @@ def staff_assign_request(
     req = wb_db.query(SupportRequest).filter(SupportRequest.id == request_id).first()
     if not req:
         raise HTTPException(status_code=404, detail="support_request_not_found")
+    _assert_staff_desk_access(staff, req)
     now = datetime.now(timezone.utc)
+    clean_assignee = assignee.strip() or staff.name
+    req.assignee = clean_assignee
     req.updated_at = now
     wb_db.add(
         SupportRequestEvent(
@@ -1138,7 +1341,7 @@ def staff_assign_request(
             event_type="assigned",
             occurred_at=now,
             department=req.department,
-            detail=f"Assigned to {assignee.strip() or staff.name}.",
+            detail=f"Assigned to {clean_assignee}.",
             source="Student Services desk",
         )
     )
@@ -1161,6 +1364,7 @@ def staff_update_status_request(
     req = wb_db.query(SupportRequest).filter(SupportRequest.id == request_id).first()
     if not req:
         raise HTTPException(status_code=404, detail="support_request_not_found")
+    _assert_staff_desk_access(staff, req)
     now = datetime.now(timezone.utc)
     if req.first_response_at is None and status in ("in_progress", "resolved"):
         req.first_response_at = now
@@ -1212,38 +1416,81 @@ def list_checkin_history(wb_db: Session, account: WellbeingAccount) -> dict[str,
 
 
 def build_manager_insights(wb_db: Session, actor: WellbeingAccount, min_cell_size: int = 5) -> dict[str, Any]:
+    now = datetime.now(timezone.utc)
     all_reqs = wb_db.query(SupportRequest).all()
     total_count = len(all_reqs)
     responded_days: list[float] = []
     by_dept: dict[str, list[SupportRequest]] = {}
+    weekly_counts: dict[str, int] = {}
+
+    for d in load_desks_config():
+        by_dept.setdefault(d["department"], [])
 
     for r in all_reqs:
         by_dept.setdefault(r.department, []).append(r)
+        c_at = _as_utc(r.created_at) or now
+        wk_key = c_at.strftime("%Y-W%W")
+        weekly_counts[wk_key] = weekly_counts.get(wk_key, 0) + 1
         if r.first_response_at is not None:
-            c_at = r.created_at.replace(tzinfo=timezone.utc) if r.created_at.tzinfo is None else r.created_at
-            f_at = r.first_response_at.replace(tzinfo=timezone.utc) if r.first_response_at.tzinfo is None else r.first_response_at
+            f_at = _as_utc(r.first_response_at) or c_at
             responded_days.append(max(0.1, (f_at - c_at).total_seconds() / 86400.0))
 
     department_breakdown: list[dict[str, Any]] = []
+    all_desks_status: list[dict[str, Any]] = []
     suppressed_departments = 0
     for dept, reqs in sorted(by_dept.items()):
-        if len(reqs) < min_cell_size:
+        cnt = len(reqs)
+        if cnt < min_cell_size:
             suppressed_departments += 1
+            all_desks_status.append(
+                {
+                    "department": dept,
+                    "suppressed": True,
+                    "request_count": None,
+                    "display_note": "Not enough requests to show",
+                }
+            )
             continue
+
         dept_days: list[float] = []
+        close_days: list[float] = []
+        open_over_7d = 0
+        redirected_cnt = 0
+        closure_counts = {"yes": 0, "partly": 0, "no": 0}
         for r in reqs:
+            c_at = _as_utc(r.created_at) or now
             if r.first_response_at is not None:
-                c_at = r.created_at.replace(tzinfo=timezone.utc) if r.created_at.tzinfo is None else r.created_at
-                f_at = r.first_response_at.replace(tzinfo=timezone.utc) if r.first_response_at.tzinfo is None else r.first_response_at
+                f_at = _as_utc(r.first_response_at) or c_at
                 dept_days.append(max(0.1, (f_at - c_at).total_seconds() / 86400.0))
-        department_breakdown.append(
-            {
-                "department": dept,
-                "request_count": len(reqs),
-                "open_count": sum(1 for r in reqs if r.status != "resolved"),
-                "median_first_response_days": round(float(np.median(dept_days)), 1) if len(dept_days) >= min_cell_size else None,
-            }
-        )
+            if r.status == "resolved":
+                u_at = _as_utc(r.updated_at) or c_at
+                close_days.append(max(0.1, (u_at - c_at).total_seconds() / 86400.0))
+            elif (now - c_at).total_seconds() / 86400.0 > 7.0:
+                open_over_7d += 1
+            if r.redirected_count > 0:
+                redirected_cnt += 1
+            if r.closure_answer in closure_counts:
+                closure_counts[r.closure_answer] += 1
+
+        row_data = {
+            "department": dept,
+            "suppressed": False,
+            "request_count": cnt,
+            "open_count": sum(1 for r in reqs if r.status != "resolved"),
+            "open_over_7_days_count": open_over_7d,
+            "redirect_rate_pct": round((redirected_cnt / cnt) * 100.0, 1),
+            "median_first_response_days": round(float(np.median(dept_days)), 1) if len(dept_days) >= min_cell_size else None,
+            "median_close_days": round(float(np.median(close_days)), 1) if len(close_days) >= min_cell_size else None,
+            "closure_counts": closure_counts,
+            "display_note": None,
+        }
+        department_breakdown.append(row_data)
+        all_desks_status.append(row_data)
+
+    weekly_volume = [
+        {"week": wk, "count": cnt if cnt >= min_cell_size else None, "suppressed": cnt < min_cell_size}
+        for wk, cnt in sorted(weekly_counts.items())
+    ]
 
     record_audit(wb_db, actor=f"{actor.role}:{actor.id}", action="viewed_manager_insights", target="aggregate")
     wb_db.commit()
@@ -1255,7 +1502,51 @@ def build_manager_insights(wb_db: Session, actor: WellbeingAccount, min_cell_siz
         "suppressed_department_count": suppressed_departments,
         "overall_median_first_response_days": round(float(np.median(responded_days)), 1) if len(responded_days) >= min_cell_size else None,
         "department_breakdown": department_breakdown,
+        "all_desks_status": all_desks_status,
+        "weekly_volume": weekly_volume,
     }
+
+
+def build_manager_insights_csv(wb_db: Session, actor: WellbeingAccount, min_cell_size: int = 5) -> str:
+    data = build_manager_insights(wb_db, actor, min_cell_size=min_cell_size)
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "department",
+            "request_count",
+            "open_count",
+            "open_over_7_days",
+            "median_first_response_days",
+            "median_close_days",
+            "redirect_rate_pct",
+            "closure_yes",
+            "closure_partly",
+            "closure_no",
+            "note",
+        ]
+    )
+    for row in data["all_desks_status"]:
+        if row["suppressed"]:
+            writer.writerow([row["department"], "", "", "", "", "", "", "", "", "", row["display_note"]])
+        else:
+            cc = row["closure_counts"]
+            writer.writerow(
+                [
+                    row["department"],
+                    row["request_count"],
+                    row["open_count"],
+                    row["open_over_7_days_count"],
+                    row["median_first_response_days"] if row["median_first_response_days"] is not None else "Suppressed",
+                    row["median_close_days"] if row["median_close_days"] is not None else "Suppressed",
+                    row["redirect_rate_pct"],
+                    cc["yes"],
+                    cc["partly"],
+                    cc["no"],
+                    "",
+                ]
+            )
+    return buf.getvalue()
 
 
 def staff_read_attached_capsule(
@@ -1267,6 +1558,7 @@ def staff_read_attached_capsule(
     req = wb_db.query(SupportRequest).filter(SupportRequest.id == request_id).first()
     if not req:
         raise HTTPException(status_code=404, detail="support_request_not_found")
+    _assert_staff_desk_access(staff, req)
     if not req.capsule_id:
         raise HTTPException(status_code=404, detail="no_capsule_attached")
     if not has_consent(wb_db, req.student_id, "capsule_sharing"):
@@ -1593,3 +1885,297 @@ def delete_all_student_wellbeing_data(
     record_audit(wb_db, actor=f"student:{account.id}", action="privacy_all_data_deleted", target=account.id)
     wb_db.commit()
     return {"deleted_checkins": int(c_del), "deleted_requests": int(r_del)}
+
+
+def sync_academic_officer_reviews(wb_db: Session, academic_db: Session | None) -> int:
+    if academic_db is None:
+        return 0
+    consented_sids = {
+        c.student_id
+        for c in wb_db.query(ConsentRecord)
+        .filter(ConsentRecord.scope == "officer_review", ConsentRecord.revoked_at.is_(None), ConsentRecord.granted_at.isnot(None))
+        .all()
+    }
+    if not consented_sids:
+        return 0
+    created = 0
+    findings = (
+        academic_db.query(Finding)
+        .filter(
+            Finding.student_id.in_(list(consented_sids)),
+            Finding.finding_key == "PRIMARY",
+            Finding.state.in_(["CLEAR", "COMPOUND", "AMBIGUOUS"]),
+        )
+        .all()
+    )
+    now = datetime.now(timezone.utc)
+    for f in findings:
+        exists = (
+            wb_db.query(OfficerReview)
+            .filter(OfficerReview.student_id == f.student_id, OfficerReview.trigger_source == "academic_pattern")
+            .first()
+        )
+        if exists:
+            continue
+        wb_db.add(
+            OfficerReview(
+                id=f"rev_{secrets.token_hex(6)}",
+                student_id=f.student_id,
+                trigger_source="academic_pattern",
+                status="pending",
+                reason="",
+                created_at=now,
+            )
+        )
+        created += 1
+    if created:
+        wb_db.commit()
+    return created
+
+
+def list_officer_reviews(
+    wb_db: Session,
+    academic_db: Session | None,
+    officer: WellbeingAccount,
+) -> dict[str, Any]:
+    sync_academic_officer_reviews(wb_db, academic_db)
+    acct_map = {a.id: a for a in wb_db.query(WellbeingAccount).filter(WellbeingAccount.role == "student").all()}
+    consented_sids = {
+        c.student_id
+        for c in wb_db.query(ConsentRecord)
+        .filter(ConsentRecord.scope == "officer_review", ConsentRecord.revoked_at.is_(None), ConsentRecord.granted_at.isnot(None))
+        .all()
+    }
+    reviews = wb_db.query(OfficerReview).order_by(OfficerReview.created_at.desc()).all()
+    course_map = (
+        {c.id: c.name for c in academic_db.query(Course).all()} if academic_db is not None else {}
+    )
+    items: list[dict[str, Any]] = []
+    for rv in reviews:
+        if rv.trigger_source == "academic_pattern" and rv.student_id not in consented_sids:
+            continue
+        stu = acct_map.get(rv.student_id)
+        f_obj = None
+        if academic_db is not None:
+            f_obj = (
+                academic_db.query(Finding)
+                .filter(Finding.student_id == rv.student_id, Finding.finding_key == "PRIMARY")
+                .first()
+            )
+        ledger = json.loads(f_obj.evidence_ledger_json) if f_obj and f_obj.evidence_ledger_json else {"support": [], "counter_evidence": []}
+        rivals = json.loads(f_obj.rivals_json) if f_obj and f_obj.rivals_json else []
+        items.append(
+            {
+                "id": rv.id,
+                "student_id": rv.student_id,
+                "student_name": stu.name if stu else rv.student_id,
+                "trigger_source": rv.trigger_source,
+                "status": rv.status,
+                "target_desk": rv.target_desk,
+                "case_number": rv.case_number,
+                "assigned_owner": rv.assigned_owner,
+                "followup_due_at": rv.followup_due_at.isoformat() if rv.followup_due_at else None,
+                "dismiss_reason": rv.reason if rv.status == "dismissed" else "",
+                "created_at": rv.created_at.isoformat(),
+                "reviewed_at": rv.reviewed_at.isoformat() if rv.reviewed_at else None,
+                "reviewed_by": rv.reviewed_by,
+                "summary_text": f_obj.summary_text if f_obj else "Student requested a support contact.",
+                "course_name": course_map.get(f_obj.course_id, "") if f_obj and f_obj.course_id else "",
+                "strength_label": f_obj.strength_label if f_obj else "moderate",
+                "evidence_ledger": {
+                    "support": ledger.get("support", []),
+                    "counter_evidence": ledger.get("counter_evidence", []),
+                },
+                "rivals": rivals,
+            }
+        )
+    record_audit(wb_db, actor=f"{officer.role}:{officer.id}", action="officer_listed_reviews", target=str(len(items)))
+    wb_db.commit()
+    return {"reviews": items, "desks": load_desks_config()}
+
+
+def decide_officer_review(
+    wb_db: Session,
+    academic_db: Session | None,
+    officer: WellbeingAccount,
+    review_id: str,
+    decision: str,
+    target_desk: str | None = None,
+    assigned_owner: str | None = None,
+    followup_due_at: str | None = None,
+    reason: str = "",
+) -> dict[str, Any]:
+    norm_dec = decision.strip().lower()
+    if norm_dec not in ("approve", "redirect", "dismiss"):
+        raise HTTPException(status_code=400, detail="invalid_officer_decision")
+    rv = wb_db.query(OfficerReview).filter(OfficerReview.id == review_id).first()
+    if not rv:
+        raise HTTPException(status_code=404, detail="officer_review_not_found")
+    now = datetime.now(timezone.utc)
+
+    if norm_dec == "dismiss":
+        clean_reason = reason.strip()
+        if not clean_reason:
+            raise HTTPException(status_code=400, detail="dismiss_reason_required")
+        rv.status = "dismissed"
+        rv.reason = clean_reason
+        rv.reviewed_at = now
+        rv.reviewed_by = officer.name
+        record_audit(wb_db, actor=f"{officer.role}:{officer.id}", action="officer_dismissed_review", target=f"{rv.id}:{clean_reason[:60]}")
+        wb_db.commit()
+        return {"id": rv.id, "status": rv.status, "dismiss_reason": rv.reason}
+
+    valid_depts = {d["department"]: d for d in load_desks_config()}
+    dept_name = (target_desk or "").strip() or "Student Affairs"
+    if dept_name not in valid_depts:
+        raise HTTPException(status_code=400, detail="unknown_target_desk")
+
+    due_dt = now + timedelta(days=3)
+    if followup_due_at and followup_due_at.strip():
+        try:
+            due_dt = datetime.fromisoformat(followup_due_at.strip().replace("Z", "+00:00"))
+            if due_dt.tzinfo is None:
+                due_dt = due_dt.replace(tzinfo=timezone.utc)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="invalid_followup_date") from exc
+
+    case_num = f"CAS-{secrets.token_hex(3).upper()}"
+    owner_name = (assigned_owner or "").strip() or officer.name
+    req_id = f"req_{secrets.token_hex(6)}"
+    desk_cat = str(valid_depts[dept_name].get("category") or "other")
+    req = SupportRequest(
+        id=req_id,
+        student_id=rv.student_id,
+        department=dept_name,
+        category=desk_cat,
+        status="in_progress",
+        assignee=owner_name,
+        followup_due_at=due_dt,
+        created_at=now,
+        first_response_at=now,
+        updated_at=now,
+        redirected_count=0,
+        capsule_id=None,
+        capsule_sections_json="[]",
+        source="Student Services desk",
+    )
+    wb_db.add(req)
+    detail_txt = f"Support officer routed case {case_num} to {dept_name} (owner: {owner_name})."
+    wb_db.add(
+        SupportRequestEvent(
+            request_id=req.id,
+            event_type="officer_routed",
+            occurred_at=now,
+            department=dept_name,
+            detail=detail_txt,
+            source="Student Services desk",
+        )
+    )
+    rv.status = "approved" if norm_dec == "approve" else "redirected"
+    rv.target_desk = dept_name
+    rv.case_number = case_num
+    rv.assigned_owner = owner_name
+    rv.followup_due_at = due_dt
+    rv.reviewed_at = now
+    rv.reviewed_by = officer.name
+    record_audit(wb_db, actor=f"{officer.role}:{officer.id}", action=f"officer_{rv.status}_review", target=f"{rv.id}:{case_num}:{dept_name}")
+    wb_db.commit()
+    _notify_campus_desk(
+        "/desk/api/requests/upsert",
+        {
+            "id": req.id,
+            "student_id": req.student_id,
+            "department": dept_name,
+            "category": desk_cat,
+            "status": req.status,
+            "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "detail": detail_txt,
+        },
+    )
+    broker.publish(rv.student_id, "request_updated", {"student_id": rv.student_id, "request_id": req.id, "status": req.status})
+    return {
+        "id": rv.id,
+        "status": rv.status,
+        "target_desk": rv.target_desk,
+        "case_number": rv.case_number,
+        "assigned_owner": rv.assigned_owner,
+        "followup_due_at": rv.followup_due_at.isoformat() if rv.followup_due_at else None,
+        "created_request_id": req.id,
+    }
+
+
+def _serialize_oncall_urgent(r: UrgentRequest) -> dict[str, Any]:
+    return {
+        "id": r.id,
+        "contact_ref": r.contact_ref,
+        "created_at": r.created_at.isoformat(),
+        "status": r.status,
+        "acknowledged_by": r.acknowledged_by,
+        "acknowledged_at": r.acknowledged_at.isoformat() if r.acknowledged_at else None,
+        "action_note": r.action_note,
+    }
+
+
+def list_oncall_urgent(wb_db: Session, responder: WellbeingAccount) -> dict[str, Any]:
+    rows = wb_db.query(UrgentRequest).order_by(UrgentRequest.created_at.desc()).all()
+    record_audit(wb_db, actor=f"{responder.role}:{responder.id}", action="oncall_listed_urgent", target=str(len(rows)))
+    wb_db.commit()
+    return {"urgent_requests": [_serialize_oncall_urgent(r) for r in rows]}
+
+
+def acknowledge_urgent_request(wb_db: Session, responder: WellbeingAccount, urgent_id: str) -> dict[str, Any]:
+    row = wb_db.query(UrgentRequest).filter(UrgentRequest.id == urgent_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="urgent_request_not_found")
+    now = datetime.now(timezone.utc)
+    if row.acknowledged_at is None:
+        row.acknowledged_at = now
+        row.acknowledged_by = responder.name
+    if row.status == "open":
+        row.status = "acknowledged"
+    row.updated_at = now
+    record_audit(wb_db, actor=f"{responder.role}:{responder.id}", action="oncall_acknowledged_urgent", target=row.id)
+    wb_db.commit()
+    broker.publish(row.student_id, "request_updated", {"student_id": row.student_id, "urgent_id": row.id, "status": row.status})
+    return _serialize_oncall_urgent(row)
+
+
+def update_urgent_request(
+    wb_db: Session,
+    responder: WellbeingAccount,
+    urgent_id: str,
+    status: str,
+    action_note: str,
+) -> dict[str, Any]:
+    if status not in ("acknowledged", "escalated", "closed"):
+        raise HTTPException(status_code=400, detail="invalid_urgent_status")
+    row = wb_db.query(UrgentRequest).filter(UrgentRequest.id == urgent_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="urgent_request_not_found")
+    now = datetime.now(timezone.utc)
+    if row.acknowledged_at is None:
+        row.acknowledged_at = now
+        row.acknowledged_by = responder.name
+    row.status = status
+    row.action_note = action_note.strip() or row.action_note
+    row.updated_at = now
+    record_audit(wb_db, actor=f"{responder.role}:{responder.id}", action=f"oncall_{status}_urgent", target=row.id)
+    wb_db.commit()
+    broker.publish(row.student_id, "request_updated", {"student_id": row.student_id, "urgent_id": row.id, "status": row.status})
+    return _serialize_oncall_urgent(row)
+
+
+def build_admin_overview(wb_db: Session, admin: WellbeingAccount) -> dict[str, Any]:
+    logs = wb_db.query(WellbeingAuditLog).order_by(WellbeingAuditLog.at.desc()).limit(100).all()
+    ret_logs = [l for l in logs if "retention" in l.action]
+    return {
+        "retention_days": get_retention_days(),
+        "last_retention_run": ret_logs[0].at.isoformat() if ret_logs else None,
+        "checkin_count": wb_db.query(CheckIn).count(),
+        "request_count": wb_db.query(SupportRequest).count(),
+        "urgent_count": wb_db.query(UrgentRequest).count(),
+        "audit_entries": [
+            {"id": l.id, "actor": l.actor, "action": l.action, "target": l.target, "at": l.at.isoformat()}
+            for l in logs
+        ],
+    }

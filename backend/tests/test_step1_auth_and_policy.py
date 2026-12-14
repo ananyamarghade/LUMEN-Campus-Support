@@ -172,7 +172,7 @@ def test_policy_matrix_every_endpoint_and_role(isolated_env):
     role_tokens = {
         "student": "tok_stu_priya",
         "instructor": "tok_inst_kavita",
-        "desk_staff": "tok_staff_affairs",
+        "desk_staff": "tok_staff_counselling",
         "services_staff": "tok_staff_counselling",
         "support_officer": "tok_officer_lumen",
         "on_call_responder": "tok_oncall_lumen",
@@ -191,6 +191,8 @@ def test_policy_matrix_every_endpoint_and_role(isolated_env):
             .replace("{integration_id}", "int_missing")
             .replace("{capsule_id}", "cap_missing")
             .replace("{request_id}", "req_priya_counselling")
+            .replace("{review_id}", "rev_missing")
+            .replace("{urgent_id}", "urg_missing")
             .replace("{scope}", "staff_contact_suggestion")
         )
         unauth = lumen.request(method, path, json={})

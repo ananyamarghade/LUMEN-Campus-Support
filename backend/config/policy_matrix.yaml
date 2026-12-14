@@ -212,6 +212,22 @@ endpoints:
     method: "GET"
     path: "/v1/staff/requests"
     roles: ["desk_staff", "services_staff", "services_manager"]
+  staff_request_detail:
+    method: "GET"
+    path: "/v1/staff/requests/{request_id}"
+    roles: ["desk_staff", "services_staff", "services_manager"]
+  staff_request_note_save:
+    method: "POST"
+    path: "/v1/staff/requests/{request_id}/notes"
+    roles: ["desk_staff", "services_staff"]
+  staff_request_followup_due:
+    method: "POST"
+    path: "/v1/staff/requests/{request_id}/followup-due"
+    roles: ["desk_staff", "services_staff", "services_manager"]
+  staff_request_close_outcome:
+    method: "POST"
+    path: "/v1/staff/requests/{request_id}/close"
+    roles: ["desk_staff", "services_staff", "services_manager"]
   staff_request_assign:
     method: "POST"
     path: "/v1/staff/requests/{request_id}/assign"
@@ -244,6 +260,34 @@ endpoints:
     method: "GET"
     path: "/v1/staff/manager-insights"
     roles: ["services_manager", "campus_admin", "admin"]
+  staff_manager_insights_csv:
+    method: "GET"
+    path: "/v1/staff/manager-insights/export.csv"
+    roles: ["services_manager", "admin"]
+  officer_reviews_list:
+    method: "GET"
+    path: "/v1/officer/reviews"
+    roles: ["support_officer", "admin"]
+  officer_review_decision:
+    method: "POST"
+    path: "/v1/officer/reviews/{review_id}/decision"
+    roles: ["support_officer", "admin"]
+  oncall_urgent_list:
+    method: "GET"
+    path: "/v1/oncall/urgent"
+    roles: ["on_call_responder", "admin"]
+  oncall_urgent_acknowledge:
+    method: "POST"
+    path: "/v1/oncall/urgent/{urgent_id}/acknowledge"
+    roles: ["on_call_responder", "admin"]
+  oncall_urgent_update:
+    method: "POST"
+    path: "/v1/oncall/urgent/{urgent_id}/update"
+    roles: ["on_call_responder", "admin"]
+  admin_overview:
+    method: "GET"
+    path: "/v1/admin/overview"
+    roles: ["campus_admin", "admin"]
   admin_retention_run:
     method: "POST"
     path: "/v1/admin/retention/run"
