@@ -1,0 +1,14 @@
+.env
+DEMO_ACCOUNTS.md
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/*.db-journal
+data/.wellbeing_fernet.key
+__pycache__/
+*.py[cod]
+.pytest_cache/
+node_modules/
+frontend/dist/
+eval/screenshots/
+*.log

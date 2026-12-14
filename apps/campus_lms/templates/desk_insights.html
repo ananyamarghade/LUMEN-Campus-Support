@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Student Services Manager Insights</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #F7F9F8;
+      color: #0B2A3A;
+      margin: 0;
+      padding: 24px;
+    }
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid #DCE4E1;
+    }
+    h1 {
+      font-size: 22px;
+      margin: 0 0 4px 0;
+      color: #032D42;
+    }
+    .card {
+      background: #FFFFFF;
+      border: 1px solid #DCE4E1;
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 8px;
+      border-bottom: 1px solid #DCE4E1;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Student Services Manager Insights</h1>
+        <p style="font-size:13px;color:#4A606D;margin:0;">Counts and median response times only. Breakdowns smaller than {{ insights.min_cell_size }} requests are suppressed.</p>
+      </div>
+      <div style="display:flex;gap:12px;font-size:13px;">
+        <a href="/desk?role=manager" style="color:#2B6CB0;font-weight:600;text-decoration:none;">Services Queue</a>
+        <a href="/console" style="color:#2B6CB0;font-weight:600;text-decoration:none;">Instructor Console</a>
+      </div>
+    </header>
+
+    <section class="card">
+      <p style="font-size:14px;margin:0 0 8px 0;">
+        <strong>Total requests:</strong>
+        {{ insights.total_requests if insights.total_requests is not none else "Suppressed (fewer than " ~ insights.min_cell_size ~ " requests)" }}
+      </p>
+      <p style="font-size:14px;margin:0 0 8px 0;">
+        <strong>Overall median first response (days):</strong>
+        {{ insights.overall_median_first_response_days if insights.overall_median_first_response_days is not none else "Suppressed" }}
+      </p>
+      <p style="font-size:13px;color:#4A606D;margin:0;">
+        Departments suppressed below cell threshold: {{ insights.suppressed_departments }}
+      </p>
+    </section>
+
+    <section class="card">
+      <h2 style="font-size:16px;margin:0 0 12px 0;">Department Breakdown</h2>
+      {% if insights.breakdown %}
+      <table>
+        <thead>
+          <tr>
+            <th>Department</th>
+            <th>Request Count</th>
+            <th>Open Count</th>
+            <th>Median First Reply (days)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in insights.breakdown %}
+          <tr>
+            <td>{{ row.department }}</td>
+            <td>{{ row.request_count }}</td>
+            <td>{{ row.open_count }}</td>
+            <td>{{ row.median_first_response_days if row.median_first_response_days is not none else "Suppressed" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p style="font-size:13px;color:#4A606D;margin:0;">No individual department has reached {{ insights.min_cell_size }} requests yet.</p>
+      {% endif %}
+    </section>
+  </div>
+</body>
+</html>

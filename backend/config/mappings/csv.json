@@ -1,0 +1,92 @@
+{
+  "provider": "csv_upload",
+  "display_name": "CSV Export Import",
+  "auth_mode": "file_upload",
+  "scopes": [
+    "courses:read",
+    "assessments:read",
+    "submissions:read",
+    "scores:read",
+    "attendance:read",
+    "activity:read",
+    "support_requests:read"
+  ],
+  "mappings": {
+    "course_enrolled": {
+      "source_endpoint": "csv_rows",
+      "fields": {
+        "course_id": "course_id",
+        "course_code": "course_code",
+        "course_name": "course_name",
+        "instructor": "instructor",
+        "enrolled_at": "occurred_at"
+      }
+    },
+    "assessment_published": {
+      "source_endpoint": "csv_rows",
+      "fields": {
+        "assessment_id": "assessment_id",
+        "course_id": "course_id",
+        "title": "assessment_title",
+        "weight_pct": "weight_pct",
+        "max_score": "max_score",
+        "published_at": "occurred_at",
+        "due_at": "due_at",
+        "topic_tags": "topic_tags"
+      }
+    },
+    "submission_recorded": {
+      "source_endpoint": "csv_rows",
+      "fields": {
+        "submission_id": "record_id",
+        "course_id": "course_id",
+        "assessment_id": "assessment_id",
+        "submitted_at": "submitted_at",
+        "due_at": "due_at"
+      }
+    },
+    "score_posted": {
+      "source_endpoint": "csv_rows",
+      "fields": {
+        "submission_id": "record_id",
+        "course_id": "course_id",
+        "assessment_id": "assessment_id",
+        "score": "score",
+        "max_score": "max_score",
+        "graded_at": "graded_at"
+      }
+    },
+    "attendance_recorded": {
+      "source_endpoint": "csv_rows",
+      "fields": {
+        "session_id": "session_id",
+        "course_id": "course_id",
+        "session_at": "session_at",
+        "status": "attendance_status"
+      }
+    },
+    "activity_recorded": {
+      "source_endpoint": "csv_rows",
+      "fields": {
+        "course_id": "course_id",
+        "week_index": "week_index",
+        "week_start": "week_start",
+        "event_count": "event_count"
+      }
+    },
+    "support_request_changed": {
+      "source_endpoint": "csv_rows",
+      "fields": {
+        "request_id": "request_id",
+        "department": "department",
+        "category": "category",
+        "status": "status",
+        "created_at": "created_at",
+        "first_response_at": "first_response_at",
+        "updated_at": "updated_at",
+        "redirected_count": "redirected_count",
+        "detail": "detail"
+      }
+    }
+  }
+}

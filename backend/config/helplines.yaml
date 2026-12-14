@@ -1,0 +1,30 @@
+notice: "LUMEN is not monitored in real time. If you need immediate assistance, contact emergency services or an after-hours duty line below."
+emergency_steps:
+  - "Move to a safe, quiet place where a trusted friend, family member, or staff member can sit with you."
+  - "Contact your local emergency line or campus security desk directly rather than waiting for an asynchronous message."
+  - "If you are in campus housing, ask the hostel duty warden or residential coordinator to connect you with on-call support."
+helplines:
+  - id: campus_urgent_line
+    name: "Campus After-Hours Support Desk"
+    availability: "24/7"
+    description: "On-call university support coordinator for urgent personal or housing situations."
+    number: ""
+    number_placeholder: "Configure campus 24/7 support number before deployment"
+  - id: local_emergency
+    name: "Local Emergency Services"
+    availability: "24/7"
+    description: "Immediate medical or safety response in your local region."
+    number: ""
+    number_placeholder: "Configure local emergency number before deployment"
+  - id: national_helpline
+    name: "National Confidential Helpline"
+    availability: "24/7"
+    description: "Free, confidential telephone support staffed by trained responders."
+    number: ""
+    number_placeholder: "Configure national helpline number before deployment"
+  - id: hostel_warden
+    name: "Hostel Duty Warden"
+    availability: "18:00-08:00 and weekends"
+    description: "In-person residential support for students living on campus."
+    number: ""
+    number_placeholder: "Configure hostel duty desk number before deployment"

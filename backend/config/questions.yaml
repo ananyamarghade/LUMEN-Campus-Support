@@ -1,0 +1,58 @@
+questions:
+  - id: Q_P1_VS_P3
+    target_pair:
+      - P1
+      - P3
+    prompt_template: "In {course_name}, have you been spending your usual study time and getting stuck on recent topics, or has it been harder to get started each week?"
+    options:
+      "yes":
+        label: "Putting in usual study time, getting stuck on specific topics"
+        adjustments:
+          P1: 0.18
+          P3: -0.12
+      "no":
+        label: "Harder to start coursework and keep up with weekly sessions"
+        adjustments:
+          P1: -0.12
+          P3: 0.18
+      "prefer_not_to_say":
+        label: "Prefer not to say"
+        adjustments: {}
+  - id: Q_P1_VS_P2
+    target_pair:
+      - P1
+      - P2
+    prompt_template: "When you look at {course_name} recently, did the difficulty mainly come from the material itself rather than overlapping deadlines?"
+    options:
+      "yes":
+        label: "Mainly the course material itself"
+        adjustments:
+          P1: 0.15
+          P2: -0.08
+      "no":
+        label: "Mainly overlapping deadlines across courses"
+        adjustments:
+          P1: -0.08
+          P2: 0.15
+      "prefer_not_to_say":
+        label: "Prefer not to say"
+        adjustments: {}
+  - id: Q_P2_VS_P3
+    target_pair:
+      - P2
+      - P3
+    prompt_template: "Did the recent shift happen mainly because several deadlines landed in the same two weeks, rather than stepping back from coursework?"
+    options:
+      "yes":
+        label: "Clustered deadlines caused the timing crunch"
+        adjustments:
+          P2: 0.16
+          P3: -0.08
+      "no":
+        label: "Energy and momentum dropped even outside heavy weeks"
+        adjustments:
+          P2: -0.08
+          P3: 0.16
+      "prefer_not_to_say":
+        label: "Prefer not to say"
+        adjustments: {}

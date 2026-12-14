@@ -1,0 +1,88 @@
+patterns:
+  W1:
+    code: W1
+    key: strain_building
+    label: Strain building
+    summary_template: "Your reported stress and overwhelm shifted upward over consecutive check-ins, consistent with building strain."
+    required:
+      - key: stress_and_overwhelm_alarms
+        weight: 1.0
+        label: Sustained upward shift in reported stress and overwhelm
+    support:
+      - key: routine_supporting
+        weight: 0.60
+        label: Reported routine shifted downward alongside strain
+      - key: financial_strain_supporting
+        weight: 0.40
+        label: Reported financial strain added pressure
+    contra:
+      - key: recent_improvement
+        weight: 0.75
+        label: Recent check-ins moved back toward your personal baseline
+  W2:
+    code: W2
+    key: pulling_away
+    label: Pulling away
+    summary_template: "Your reported connection and daily routine moved below your usual baseline over consecutive check-ins, consistent with pulling away."
+    required:
+      - key: connection_and_routine_alarms
+        weight: 1.0
+        label: Sustained downward shift in reported connection and routine
+    support:
+      - key: multi_week_drift
+        weight: 0.65
+        label: Shift spanned multiple consecutive check-ins
+      - key: stress_accompanying
+        weight: 0.35
+        label: Reported stress remained elevated alongside lower connection
+    contra:
+      - key: recent_improvement
+        weight: 0.75
+        label: Recent check-ins moved back toward your personal baseline
+  W3:
+    code: W3
+    key: support_friction
+    label: Support friction
+    summary_template: "Your support request has waited longer than the service benchmark without an initial reply or moved between desks, consistent with service process friction."
+    required:
+      - key: service_process_delay_or_redirect
+        weight: 1.0
+        label: Request exceeded the initial-response window or was redirected multiple times
+    support:
+      - key: open_past_threshold
+        weight: 0.60
+        label: Request remained open without a first reply beyond the configured day threshold
+      - key: redirected_multiple
+        weight: 0.40
+        label: Request was transferred between campus desks multiple times
+    contra:
+      - key: request_resolved
+        weight: 0.80
+        label: Support request has received a reply or reached resolution
+  W4:
+    code: W4
+    key: compound_wellbeing
+    label: Multiple persistent patterns
+    summary_template: "Multiple wellbeing or support process patterns emerged, ordered by when each began."
+clarifying_question:
+  id: Q_WELLBEING_CONTEXT
+  prompt: "Has something specific changed recently?"
+  options:
+    living_situation:
+      label: "Living situation"
+      routed_department: "Hostel Welfare"
+    workload:
+      label: "Workload"
+      routed_department: "Academic Adviser"
+    money:
+      label: "Money"
+      routed_department: "Financial Aid"
+    relationships:
+      label: "Relationships"
+      routed_department: "Counselling"
+    something_else:
+      label: "Something else"
+      routed_department: "Student Services"
+    prefer_not_to_say:
+      label: "Prefer not to say"
+      routed_department: ""

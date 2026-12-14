@@ -1,0 +1,77 @@
+{
+  "provider": "campus_lms",
+  "display_name": "Campus LMS (Demo Campus)",
+  "auth_mode": "oauth2",
+  "scopes": [
+    "courses:read",
+    "assessments:read",
+    "submissions:read",
+    "scores:read",
+    "attendance:read",
+    "activity:read"
+  ],
+  "mappings": {
+    "course_enrolled": {
+      "source_endpoint": "/api/v1/courses",
+      "fields": {
+        "course_id": "id",
+        "course_code": "code",
+        "course_name": "name",
+        "instructor": "instructor",
+        "enrolled_at": "enrolled_at"
+      }
+    },
+    "assessment_published": {
+      "source_endpoint": "/api/v1/courses/{id}/assignments",
+      "fields": {
+        "assessment_id": "id",
+        "course_id": "course_id",
+        "title": "title",
+        "weight_pct": "weight_pct",
+        "max_score": "max_score",
+        "published_at": "published_at",
+        "due_at": "due_at",
+        "topic_tags": "topic_tags"
+      }
+    },
+    "submission_recorded": {
+      "source_endpoint": "/api/v1/submissions",
+      "fields": {
+        "submission_id": "id",
+        "course_id": "course_id",
+        "assessment_id": "assessment_id",
+        "submitted_at": "submitted_at",
+        "due_at": "due_at"
+      }
+    },
+    "score_posted": {
+      "source_endpoint": "/api/v1/submissions",
+      "fields": {
+        "submission_id": "id",
+        "course_id": "course_id",
+        "assessment_id": "assessment_id",
+        "score": "score",
+        "max_score": "max_score",
+        "graded_at": "graded_at"
+      }
+    },
+    "attendance_recorded": {
+      "source_endpoint": "/api/v1/attendance",
+      "fields": {
+        "session_id": "session_id",
+        "course_id": "course_id",
+        "session_at": "session_at",
+        "status": "status"
+      }
+    },
+    "activity_recorded": {
+      "source_endpoint": "/api/v1/activity/weekly",
+      "fields": {
+        "course_id": "course_id",
+        "week_index": "week_index",
+        "week_start": "week_start",
+        "event_count": "event_count"
+      }
+    }
+  }
+}

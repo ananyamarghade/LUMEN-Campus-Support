@@ -1,0 +1,25 @@
+{
+  "provider": "support_desk",
+  "display_name": "Student Services Desk (Demo Campus)",
+  "auth_mode": "oauth2",
+  "scopes": [
+    "support_requests:read"
+  ],
+  "mappings": {
+    "support_request_changed": {
+      "source_endpoint": "/api/v1/desk/requests",
+      "fields": {
+        "request_id": "id",
+        "student_id": "student_id",
+        "department": "department",
+        "category": "category",
+        "status": "status",
+        "created_at": "created_at",
+        "first_response_at": "first_response_at",
+        "updated_at": "updated_at",
+        "redirected_count": "redirected_count",
+        "detail": "detail"
+      }
+    }
+  }
+}

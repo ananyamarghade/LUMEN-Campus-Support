@@ -1,0 +1,46 @@
+min_obs: 3
+mad_scale: 1.4826
+sigma_floor: 0.5
+cusum:
+  k: 0.5
+  h: 3.5
+  clear_consecutive_zeros: 2
+  anti_windup_cap: 6.0
+  baseline_return_z: 0.5
+  baseline_clear_streak: 3
+  watching_z_threshold: 1.5
+  context_link_week_window: 1
+  load_elevated_multiplier: 1.5
+ewma:
+  alpha: 0.10
+  z_gate: 1.0
+bad_directions:
+  stress: 1
+  overwhelm: 1
+  connection: -1
+  routine: -1
+  financial_strain: 1
+adaptive_checkin:
+  core_signals:
+    - stress
+    - connection
+  extra_signals:
+    - overwhelm
+    - routine
+  optional_signals:
+    - financial_strain
+  core_deviation_threshold: 1.0
+  periodic_every_n_weeks: 4
+thresholds:
+  strong: 0.70
+  moderate: 0.45
+  weak: 0.25
+  required_min_match: 0.30
+  ambiguous_margin: 0.15
+  min_signals_changed: 2
+  min_consecutive_checkins: 2
+process_signals:
+  first_response_days_threshold: 7
+  redirect_threshold: 2
+  followup_cooldown_hours: 48
+retention_days: 180

@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Campus LMS Instructor Console</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #F7F9F8;
+      color: #0B2A3A;
+      margin: 0;
+      padding: 24px;
+    }
+    .container {
+      max-width: 1080px;
+      margin: 0 auto;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid #DCE4E1;
+    }
+    h1 {
+      font-size: 22px;
+      margin: 0 0 4px 0;
+      color: #032D42;
+    }
+    .subtitle {
+      font-size: 13px;
+      color: #4A606D;
+      margin: 0;
+    }
+    .clock-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: #FFFFFF;
+      border: 1px solid #DCE4E1;
+      border-radius: 12px;
+      padding: 10px 14px;
+    }
+    .week-badge {
+      font-weight: 700;
+      font-size: 14px;
+      color: #032D42;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .card {
+      background: #FFFFFF;
+      border: 1px solid #DCE4E1;
+      border-radius: 12px;
+      padding: 20px;
+    }
+    .card h2 {
+      font-size: 16px;
+      margin: 0 0 12px 0;
+      color: #032D42;
+    }
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 4px;
+      color: #0B2A3A;
+    }
+    select, input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 8px 10px;
+      border: 1px solid #DCE4E1;
+      border-radius: 8px;
+      font-size: 14px;
+      margin-bottom: 12px;
+      background: #FFFFFF;
+      color: #0B2A3A;
+    }
+    button {
+      padding: 9px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid #032D42;
+      background: #032D42;
+      color: #FFFFFF;
+    }
+    button.secondary {
+      background: #FFFFFF;
+      color: #0B2A3A;
+      border-color: #DCE4E1;
+    }
+    button.accent {
+      background: #5ED34A;
+      color: #032D42;
+      border-color: #5ED34A;
+    }
+    .banner {
+      padding: 12px 16px;
+      border-radius: 8px;
+      background: #EBF5EC;
+      border: 1px solid #B7E0B2;
+      color: #032D42;
+      font-size: 13px;
+      margin-bottom: 16px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid #DCE4E1;
+    }
+    th {
+      font-weight: 600;
+      color: #4A606D;
+    }
+    .quick-fill {
+      margin-top: 8px;
+      font-size: 12px;
+      color: #2B6CB0;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Campus LMS Instructor Console</h1>
+        <p class="subtitle">Post grades, record submissions, mark attendance, and emit signed webhooks to LUMEN.</p>
+      </div>
+      <div class="clock-bar">
+        <span class="week-badge">Simulated Week {{ current_week }}</span>
+        <form method="post" action="/console/clock" style="margin:0;">
+          <button type="submit" class="accent">Advance Week</button>
+        </form>
+        <form method="post" action="/console/reset" style="margin:0;">
+          <button type="submit" class="secondary">Reset Campus Seed</button>
+        </form>
+        <a href="/desk" style="font-size:12px;color:#2B6CB0;font-weight:600;text-decoration:none;">Services Desk</a>
+        <a href="/desk/insights" style="font-size:12px;color:#2B6CB0;font-weight:600;text-decoration:none;">Manager Insights</a>
+      </div>
+    </header>
+
+    {% if message %}
+    <div class="banner" role="status">{{ message }}</div>
+    {% endif %}
+
+    <div class="grid">
+      <section class="card">
+        <h2>Post Assessment Score</h2>
+        <form method="post" action="/console/score">
+          <label for="score_student">Student</label>
+          <select id="score_student" name="student_id">
+            {% for student in students %}
+            <option value="{{ student.id }}" {% if student.id == "stu_aanya" %}selected{% endif %}>{{ student.name }}</option>
+            {% endfor %}
+          </select>
+          <label for="score_assessment">Assessment</label>
+          <select id="score_assessment" name="assessment_id">
+            {% for a in assessments %}
+            <option value="{{ a.id }}" {% if a.id == "CS301-A5" %}selected{% endif %}>{{ a.course_id }} — {{ a.title }} ({{ a.weight_pct }}%)</option>
+            {% endfor %}
+          </select>
+          <label for="score_value">Score (out of 100)</label>
+          <input id="score_value" name="score" type="number" step="0.5" min="0" max="100" value="66" required />
+          <button type="submit">Post Score and Emit Webhook</button>
+          <div class="quick-fill">Default selection: Aanya Sharma, CS301-A5 Query Optimization Lab, score 66.</div>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2>Record Submission</h2>
+        <form method="post" action="/console/submission">
+          <label for="sub_student">Student</label>
+          <select id="sub_student" name="student_id">
+            {% for student in students %}
+            <option value="{{ student.id }}">{{ student.name }}</option>
+            {% endfor %}
+          </select>
+          <label for="sub_assessment">Assessment</label>
+          <select id="sub_assessment" name="assessment_id">
+            {% for a in assessments %}
+            <option value="{{ a.id }}">{{ a.course_id }} — {{ a.title }}</option>
+            {% endfor %}
+          </select>
+          <label for="sub_at">Submitted timestamp (UTC ISO, optional)</label>
+          <input id="sub_at" name="submitted_at" type="text" placeholder="2026-12-08T18:00:00Z" />
+          <button type="submit">Record Submission and Emit Webhook</button>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2>Mark Attendance</h2>
+        <form method="post" action="/console/attendance">
+          <label for="att_student">Student</label>
+          <select id="att_student" name="student_id">
+            {% for student in students %}
+            <option value="{{ student.id }}">{{ student.name }}</option>
+            {% endfor %}
+          </select>
+          <label for="att_course">Course</label>
+          <select id="att_course" name="course_id">
+            {% for c in courses %}
+            <option value="{{ c.id }}">{{ c.code }} — {{ c.name }}</option>
+            {% endfor %}
+          </select>
+          <label for="att_session">Session ID</label>
+          <input id="att_session" name="session_id" type="text" value="CS301-W9-S1" required />
+          <label for="att_status">Status</label>
+          <select id="att_status" name="status">
+            <option value="present">Present</option>
+            <option value="absent">Absent</option>
+          </select>
+          <button type="submit">Mark Attendance and Emit Webhook</button>
+        </form>
+      </section>
+    </div>
+
+    <section class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <h2 style="margin:0;">Recent Signed Webhook Deliveries to LUMEN</h2>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <span style="font-size:12px;color:#4A606D;">Delivery: {{ "Paused" if webhook_paused else "Active" }}</span>
+          {% if webhook_paused %}
+          <form method="post" action="/console/deliveries/resume" style="margin:0;">
+            <button type="submit" class="accent">Resume Delivery</button>
+          </form>
+          {% else %}
+          <form method="post" action="/console/deliveries/pause" style="margin:0;">
+            <button type="submit" class="secondary">Pause Delivery</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Delivery ID</th>
+            <th>Event</th>
+            <th>Target</th>
+            <th>HTTP Status / Detail</th>
+            <th>Timestamp</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% if deliveries %}
+            {% for d in deliveries %}
+            <tr>
+              <td>{{ d.id }}</td>
+              <td>{{ d.event_type }}</td>
+              <td>{{ d.target_url }}</td>
+              <td>{{ d.status_code if d.status_code else d.detail }}</td>
+              <td>{{ d.created_at }}</td>
+              <td>
+                <form method="post" action="/console/deliveries/{{ d.id }}/retry" style="margin:0;">
+                  <button type="submit" class="secondary">Retry</button>
+                </form>
+              </td>
+            </tr>
+            {% endfor %}
+          {% else %}
+            <tr>
+              <td colspan="6">No webhooks emitted in this session yet. Post a score or advance the clock above.</td>
+            </tr>
+          {% endif %}
+        </tbody>
+      </table>
+    </section>
+  </div>
+</body>
+</html>

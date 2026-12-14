@@ -1,0 +1,63 @@
+desks:
+  - id: counselling
+    department: "Counselling"
+    name: "Campus Counselling Centre"
+    category: "counselling"
+    location: "Student Commons, Floor 2, Room 210"
+    hours: "Mon-Fri 09:00-17:30"
+    days: [0, 1, 2, 3, 4]
+    open_time: "09:00"
+    close_time: "17:30"
+    tags:
+      - relationships
+      - something_else
+      - strain
+    description: "Confidential one-on-one conversations with student wellbeing advisers."
+  - id: hostel_welfare
+    department: "Hostel Welfare"
+    name: "Residential & Hostel Welfare Office"
+    category: "living_situation"
+    location: "North Residence Block A, Ground Floor"
+    hours: "Mon-Sat 08:30-19:00"
+    days: [0, 1, 2, 3, 4, 5]
+    open_time: "08:30"
+    close_time: "19:00"
+    tags:
+      - living_situation
+    description: "Room adjustments, roommate mediation, and residential support."
+  - id: financial_aid
+    department: "Financial Aid"
+    name: "Student Financial Aid Desk"
+    category: "financial_aid"
+    location: "Administration Building, Wing B, Counter 4"
+    hours: "Mon-Fri 09:30-16:30"
+    days: [0, 1, 2, 3, 4]
+    open_time: "09:30"
+    close_time: "16:30"
+    tags:
+      - money
+    description: "Fee instalment options, emergency bursary information, and stipend queries."
+  - id: academic_adviser
+    department: "Academic Adviser"
+    name: "Academic Advising & Adjustments Desk"
+    category: "adjustment_difficulty"
+    location: "Academic Block 1, Room 104"
+    hours: "Mon-Fri 09:00-17:00"
+    days: [0, 1, 2, 3, 4]
+    open_time: "09:00"
+    close_time: "17:00"
+    tags:
+      - workload
+    description: "Course pacing, assignment flexibility requests, and timetable planning."
+  - id: student_services
+    department: "Student Services"
+    name: "Central Student Services Desk"
+    category: "other"
+    location: "Student Commons, Lobby Desk"
+    hours: "Mon-Sat 09:00-18:00"
+    days: [0, 1, 2, 3, 4, 5]
+    open_time: "09:00"
+    close_time: "18:00"
+    tags:
+      - something_else
+    description: "General student support intake, referrals, and follow-up tracking."

@@ -1,0 +1,57 @@
+{
+  "provider": "moodle_ws",
+  "display_name": "Moodle Web Service",
+  "auth_mode": "ws_token",
+  "scopes": [
+    "courses:read",
+    "assessments:read",
+    "submissions:read",
+    "scores:read"
+  ],
+  "mappings": {
+    "course_enrolled": {
+      "source_endpoint": "core_enrol_get_users_courses",
+      "fields": {
+        "course_id": "id",
+        "course_code": "shortname",
+        "course_name": "fullname",
+        "instructor": "contacts[0].fullname",
+        "enrolled_at": "startdate"
+      }
+    },
+    "assessment_published": {
+      "source_endpoint": "mod_assign_get_assignments",
+      "fields": {
+        "assessment_id": "id",
+        "course_id": "course",
+        "title": "name",
+        "weight_pct": "weight",
+        "max_score": "grade",
+        "published_at": "allowsubmissionsfromdate",
+        "due_at": "duedate",
+        "topic_tags": "topic_tags"
+      }
+    },
+    "submission_recorded": {
+      "source_endpoint": "mod_assign_get_submissions",
+      "fields": {
+        "submission_id": "id",
+        "course_id": "course",
+        "assessment_id": "assignment",
+        "submitted_at": "timemodified",
+        "due_at": "duedate"
+      }
+    },
+    "score_posted": {
+      "source_endpoint": "gradereport_user_get_grade_items",
+      "fields": {
+        "submission_id": "id",
+        "course_id": "courseid",
+        "assessment_id": "iteminstance",
+        "score": "graderaw",
+        "max_score": "grademax",
+        "graded_at": "gradedategraded"
+      }
+    }
+  }
+}

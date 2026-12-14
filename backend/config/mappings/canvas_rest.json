@@ -1,0 +1,57 @@
+{
+  "provider": "canvas_rest",
+  "display_name": "Canvas REST API",
+  "auth_mode": "bearer_token",
+  "scopes": [
+    "courses:read",
+    "assessments:read",
+    "submissions:read",
+    "scores:read"
+  ],
+  "mappings": {
+    "course_enrolled": {
+      "source_endpoint": "/api/v1/courses",
+      "fields": {
+        "course_id": "id",
+        "course_code": "course_code",
+        "course_name": "name",
+        "instructor": "teachers[0].display_name",
+        "enrolled_at": "created_at"
+      }
+    },
+    "assessment_published": {
+      "source_endpoint": "/api/v1/courses/{id}/assignments",
+      "fields": {
+        "assessment_id": "id",
+        "course_id": "course_id",
+        "title": "name",
+        "weight_pct": "assignment_group_weight",
+        "max_score": "points_possible",
+        "published_at": "created_at",
+        "due_at": "due_at",
+        "topic_tags": "topic_tags"
+      }
+    },
+    "submission_recorded": {
+      "source_endpoint": "/api/v1/courses/{id}/students/submissions",
+      "fields": {
+        "submission_id": "id",
+        "course_id": "course_id",
+        "assessment_id": "assignment_id",
+        "submitted_at": "submitted_at",
+        "due_at": "cached_due_date"
+      }
+    },
+    "score_posted": {
+      "source_endpoint": "/api/v1/courses/{id}/students/submissions",
+      "fields": {
+        "submission_id": "id",
+        "course_id": "course_id",
+        "assessment_id": "assignment_id",
+        "score": "score",
+        "max_score": "assignment.points_possible",
+        "graded_at": "graded_at"
+      }
+    }
+  }
+}

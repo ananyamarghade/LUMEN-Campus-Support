@@ -1,0 +1,47 @@
+baseline_min_observations: 3
+mad_scale: 1.4826
+floors:
+  score_ratio: 0.05
+  lateness_h: 6.0
+  activity_log: 0.30
+  attendance_rate: 0.15
+  load_index: 5.0
+bad_directions:
+  score_ratio: -1
+  lateness_h: 1
+  activity_log: -1
+  attendance_rate: -1
+  load_index: 1
+cusum:
+  k: 0.5
+  h: 4.0
+  clear_consecutive_zeros: 2
+ewma:
+  alpha: 0.10
+  z_gate: 1.0
+attendance_rolling_window: 3
+pass_mark_threshold: 0.50
+thresholds:
+  strong: 0.70
+  moderate: 0.45
+  weak: 0.25
+  ambiguous_margin: 0.15
+  compound_secondary: 0.45
+  required_min_match: 0.30
+investigation:
+  max_adjustment: 0.20
+  cooldown_days: 7
+recommendation:
+  weekly_budget_minutes: 180
+  max_open: 3
+  max_secondary: 2
+  dismiss_suppress_days: 14
+  human_p3_persist_weeks: 3
+  human_worsening_actions: 2
+recovery:
+  min_post_observations: 2
+  min_dev_before: 1.0
+  recovering_ratio: 0.50
+  recovering_dev_now_max: 1.0
+  worsening_delta: 0.50
+  flat_escalation_count: 2

@@ -1,0 +1,426 @@
+export interface StudentProfile {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export interface QuestionOption {
+  key: string;
+  label: string;
+}
+
+export interface OpenQuestion {
+  finding_id: string;
+  question_id: string;
+  prompt: string;
+  options: QuestionOption[];
+  expected_margin_gain: number;
+}
+
+export interface PassMarkNote {
+  course_id: string;
+  course_name: string;
+  recent_median_pct: number;
+  pass_mark_pct: number;
+  message: string;
+}
+
+export interface DeadlineItem {
+  assessment_id: string;
+  course_id: string;
+  course_name: string;
+  title: string;
+  due_at: string;
+  due_label: string;
+  weight_pct: number;
+  week_load_pct: number;
+  load_level: "elevated" | "normal";
+}
+
+export interface HomePayload {
+  student: StudentProfile;
+  important_change: {
+    finding_id: string | null;
+    state: string;
+    headline: string;
+    summary: string;
+    course_id: string | null;
+    course_name: string | null;
+    since: string | null;
+    strength_label: "weak" | "moderate" | "strong";
+    primary_pattern: string | null;
+    secondary_pattern: string | null;
+  };
+  pass_mark_notes: PassMarkNote[];
+  open_question: OpenQuestion | null;
+  next_deadlines: DeadlineItem[];
+  last_synced_at: string | null;
+  connected_sources_count: number;
+}
+
+export interface SignalPoint {
+  observed_at: string;
+  week_index: number;
+  value: number;
+  baseline_mu: number;
+  baseline_sigma: number;
+  band_low: number;
+  band_high: number;
+  z_score: number;
+  cusum: number;
+  in_alarm: boolean;
+  onset_at: string | null;
+  meta: Record<string, unknown>;
+}
+
+export interface CourseSignalData {
+  points: SignalPoint[];
+  latest_value: number | null;
+  mu: number | null;
+  sigma: number | null;
+  band_low: number | null;
+  band_high: number | null;
+  in_alarm: boolean;
+  onset_at: string | null;
+}
+
+export interface CourseCard {
+  course_id: string;
+  code: string;
+  name: string;
+  instructor: string;
+  signals: Record<"score_ratio" | "lateness_h" | "activity_log" | "attendance_rate", CourseSignalData>;
+}
+
+export interface EvidenceItem {
+  key: string;
+  label: string;
+  match: number;
+  detail: string;
+}
+
+export interface RivalPattern {
+  pattern: string;
+  label: string;
+  strength_label: string;
+  why_lower: string;
+}
+
+export interface FindingDetail {
+  id: string;
+  state: string;
+  primary_pattern: string | null;
+  primary_label: string | null;
+  secondary_pattern: string | null;
+  secondary_label: string | null;
+  course_id: string | null;
+  course_name: string;
+  strength_label: string;
+  onset_at: string | null;
+  onset_label: string | null;
+  summary_text: string;
+  ranked_patterns: { pattern: string; label: string; strength_label: string }[];
+  evidence_ledger: {
+    support: EvidenceItem[];
+    counter_evidence: EvidenceItem[];
+    pass_mark_notes?: PassMarkNote[];
+    self_report?: string | null;
+  };
+  rivals: RivalPattern[];
+  what_would_change_this: string[];
+  open_question: OpenQuestion | null;
+  is_resolved: boolean;
+  resolved_at: string | null;
+  updated_at: string | null;
+}
+
+export interface TwoWeekStep {
+  step: number;
+  assessment_id: string;
+  title: string;
+  course_id: string;
+  course_name: string;
+  due_at: string;
+  due_label: string;
+  weight_pct: number;
+}
+
+export interface RunwayData {
+  finding_id: string;
+  course_id: string | null;
+  course_name: string;
+  calculation_note: string;
+  baseline_band: {
+    mu_pct: number;
+    threshold_pct: number;
+    low_pct: number;
+    high_pct: number;
+    threshold_text: string;
+  };
+  target_pct: number;
+  current_standing_pct: number;
+  resulting_standing_pct: number;
+  completed_weight_pct: number;
+  lands_in_usual_range: boolean;
+  next_assessment: {
+    assessment_id: string;
+    title: string;
+    weight_pct: number;
+    due_at: string;
+    due_label: string;
+  } | null;
+  two_week_plan: TwoWeekStep[];
+}
+
+export interface AcademicHealthPayload {
+  courses: CourseCard[];
+  load_index: {
+    median_load_pct: number;
+    points: SignalPoint[];
+  };
+  finding: FindingDetail | null;
+  runway: RunwayData | null;
+}
+
+export interface ActionItemData {
+  id: string;
+  finding_id: string;
+  action_code: string;
+  pattern: string;
+  route: "self" | "resource" | "human";
+  title: string;
+  body: string;
+  why_this_fits: string;
+  effort_minutes: number;
+  target_signals: string[];
+  course_id: string | null;
+  course_name: string | null;
+  status: string;
+  is_primary: boolean;
+  recovery_status: string | null;
+  recovery_label: string | null;
+  completed_at: string | null;
+  created_at: string | null;
+  trend_signal?: string;
+  trend_points?: SignalPoint[];
+}
+
+export interface CapsuleAccessEntry {
+  id: number;
+  accessed_at: string;
+  viewer_context: string;
+  sections_shared: string[];
+}
+
+export interface CapsuleRecord {
+  id: string;
+  token: string;
+  title: string;
+  sections: string[];
+  expires_at: string;
+  view_limit: number | null;
+  view_count: number;
+  revoked: boolean;
+  created_at: string;
+  access_log: CapsuleAccessEntry[];
+}
+
+export interface ActionPlanPayload {
+  primary_action: ActionItemData | null;
+  secondary_actions: ActionItemData[];
+  p2_plan: TwoWeekStep[];
+  human_route: {
+    recommended: boolean;
+    reason: string;
+    contacts: { role: string; name: string; note: string }[];
+  };
+  capsules: CapsuleRecord[];
+}
+
+export interface ProgressPayload {
+  completed_actions: ActionItemData[];
+  resolved_findings: FindingDetail[];
+  episode_timeline: { timestamp: string; kind: string; title: string }[];
+}
+
+export interface SyncRunData {
+  id: string;
+  trigger_type: string;
+  status: string;
+  fetched_count: number;
+  accepted_count: number;
+  duplicate_count: number;
+  rejected_count: number;
+  error_detail: string | null;
+  started_at: string;
+  finished_at: string | null;
+}
+
+export interface DeadLetterData {
+  id: string;
+  event_type: string;
+  failure_reason: string;
+  replayed: boolean;
+  created_at: string;
+  payload: Record<string, unknown>;
+}
+
+export interface IntegrationData {
+  id: string;
+  provider: string;
+  display_name: string;
+  base_url: string;
+  scopes: string[];
+  status: string;
+  last_synced_at: string | null;
+  runs: SyncRunData[];
+  dead_letters: DeadLetterData[];
+}
+
+export interface MappingSpec {
+  provider: string;
+  display_name: string;
+  auth_mode: string;
+  scopes: string[];
+  mappings: Record<string, { source_endpoint: string; fields: Record<string, string> }>;
+}
+
+export interface IntegrationsPayload {
+  integrations: IntegrationData[];
+  mappings: MappingSpec[];
+  campus_lms_url: string;
+}
+
+export interface DemoPersona {
+  id: string;
+  name: string;
+  email: string;
+  token: string;
+  state: string;
+  primary_pattern: string | null;
+}
+
+export interface AdaptiveFormSpec {
+  core_items: string[];
+  extra_items_shown: boolean;
+  shown_items: string[];
+  financial_strain_enabled: boolean;
+  reason: string;
+  checkin_number: number;
+}
+
+export interface WellbeingCheckinRow {
+  id: string;
+  week_start: string;
+  stress: number | null;
+  overwhelm: number | null;
+  connection: number | null;
+  routine: number | null;
+  financial_strain: number | null;
+  wants_support: boolean;
+  has_note: boolean;
+  source: "Demo history" | "Your check-in" | "Student Services desk" | "Imported file";
+}
+
+export interface WellbeingHomePayload {
+  adaptive_form: AdaptiveFormSpec;
+  what_we_noticed: {
+    finding_id: string;
+    state: string;
+    primary_pattern: string | null;
+    patterns: string[];
+    strength_label: string;
+    onset_at: string | null;
+    summary: string;
+    statements: string[];
+    watching_notes: string[];
+    context_link: string | null;
+    academic_context: string | null;
+    trend_status: string | null;
+    clarifying_answer: string | null;
+    source: "Demo history" | "Your check-in" | "Student Services desk" | "Imported file";
+  } | null;
+  clarifying_question: {
+    finding_id: string;
+    question_id: string;
+    prompt: string;
+    selected_option: string | null;
+    options: { key: string; label: string }[];
+  } | null;
+  routed_suggestion: {
+    department: string;
+    label: string;
+  } | null;
+  recent_checkins: WellbeingCheckinRow[];
+  helpline_notice: string;
+}
+
+export interface SupportRequestEventData {
+  id: number;
+  event_type: string;
+  occurred_at: string;
+  department: string;
+  detail: string;
+  source: string;
+}
+
+export interface SupportRequestData {
+  id: string;
+  student_id: string;
+  department: string;
+  category: string;
+  status: string;
+  created_at: string;
+  first_response_at: string | null;
+  reply_status: string;
+  days_open: number;
+  redirected_count: number;
+  typical_first_response_days: number | null;
+  capsule_id: string | null;
+  capsule_sections: string[];
+  capsule_access_log: CapsuleAccessEntry[];
+  can_followup: boolean;
+  next_followup_at: string | null;
+  source: string;
+  events: SupportRequestEventData[];
+}
+
+export interface CampusDeskData {
+  id: string;
+  department: string;
+  name: string;
+  category: string;
+  location: string;
+  hours: string;
+  description: string;
+  recommended: boolean;
+  open_now: boolean;
+  typical_first_response_days: number | null;
+}
+
+export interface HelplinesPayload {
+  notice: string;
+  emergency_steps: string[];
+  helplines: {
+    id: string;
+    name: string;
+    availability: string;
+    description: string;
+    number: string;
+    number_placeholder: string;
+  }[];
+}
+
+export interface PrivacyOverviewPayload {
+  consents: {
+    scope: string;
+    active: boolean;
+    description: string;
+    granted_at: string | null;
+    revoked_at: string | null;
+  }[];
+  financial_strain_enabled: boolean;
+  retention_days: number;
+  stored_counts: Record<string, number>;
+  who_can_see_what: { role: string; access: string }[];
+}
