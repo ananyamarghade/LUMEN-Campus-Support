@@ -55,9 +55,13 @@
         <h1>Student Services Manager Insights</h1>
         <p style="font-size:13px;color:#4A606D;margin:0;">Counts and median response times only. Breakdowns smaller than {{ insights.min_cell_size }} requests are suppressed.</p>
       </div>
-      <div style="display:flex;gap:12px;font-size:13px;">
+      <div style="display:flex;gap:12px;font-size:13px;align-items:center;">
         <a href="/desk?role=manager" style="color:#2B6CB0;font-weight:600;text-decoration:none;">Services Queue</a>
         <a href="/console" style="color:#2B6CB0;font-weight:600;text-decoration:none;">Instructor Console</a>
+        <form method="post" action="/logout" style="margin:0;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+          <button type="submit" style="padding:6px 10px;border-radius:6px;border:1px solid #DCE4E1;background:#FFFFFF;color:#0B2A3A;font-size:12px;font-weight:600;cursor:pointer;">Sign out</button>
+        </form>
       </div>
     </header>
 

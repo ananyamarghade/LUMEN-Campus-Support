@@ -330,6 +330,11 @@ def test_campus_desk_sync_webhook_canonical_event_and_csv_import(isolated_env):
     lumen = isolated_env["lumen_client"]
     campus = isolated_env["campus_client"]
 
+    login_desk = campus.post(
+        "/login",
+        json={"email": "counselling.desk@campus.edu", "password": "lumen-demo-pass-2026"},
+    )
+    assert login_desk.status_code == 200
     desk_page = campus.get("/desk")
     assert desk_page.status_code == 200
     assert "Student Services Desk Queue" in desk_page.text

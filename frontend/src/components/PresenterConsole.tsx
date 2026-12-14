@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ExternalLink, FastForward, RotateCcw, X } from "lucide-react";
-import { api, getStudentToken, setStudentToken } from "../api";
+import { api, getStudentToken, setCsrfToken, setStudentToken } from "../api";
 import type { DemoPersona } from "../types";
 
 interface PresenterConsoleProps {
@@ -34,6 +34,7 @@ export function PresenterConsole({ open, onClose, onPersonaChanged }: PresenterC
     try {
       const res = await api.switchPersona(studentId);
       setStudentToken(res.token);
+      if (res.csrf_token) setCsrfToken(res.csrf_token);
       setStatusText(`Active: ${res.student.name}`);
       onPersonaChanged();
     } catch {

@@ -1,3 +1,4 @@
+import hmac
 import json
 import os
 import secrets
@@ -9,6 +10,25 @@ from typing import Any
 import numpy as np
 
 from apps.campus_lms.seed_data import INITIAL_WEEK, build_seed_records
+from backend.app.env_config import (
+    get_demo_password,
+    get_login_lockout_minutes,
+    get_login_max_failures,
+    get_session_ttl_hours,
+)
+from backend.app.wellbeing.security import hash_password, verify_password
+
+_CACHED_PW_TEXT: str | None = None
+_CACHED_PW_HASH: str | None = None
+
+
+def get_cached_demo_password_hash() -> str:
+    global _CACHED_PW_TEXT, _CACHED_PW_HASH
+    pw = get_demo_password()
+    if _CACHED_PW_HASH is None or _CACHED_PW_TEXT != pw:
+        _CACHED_PW_TEXT = pw
+        _CACHED_PW_HASH = hash_password(pw)
+    return _CACHED_PW_HASH
 
 
 def default_db_path() -> Path:
@@ -152,6 +172,38 @@ class CampusLmsStore:
                     department TEXT NOT NULL,
                     detail TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS campus_accounts (
+                    id TEXT PRIMARY KEY,
+                    email TEXT UNIQUE NOT NULL,
+                    name TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    department TEXT,
+                    password_hash TEXT NOT NULL,
+                    api_token TEXT UNIQUE NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS campus_sessions (
+                    id TEXT PRIMARY KEY,
+                    account_id TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    department TEXT,
+                    csrf_token TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    revoked_at TEXT
+                );
+                CREATE TABLE IF NOT EXISTS campus_login_attempts (
+                    email TEXT PRIMARY KEY,
+                    failed_count INTEGER NOT NULL DEFAULT 0,
+                    locked_until TEXT,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS campus_audit_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    actor TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    target TEXT NOT NULL,
+                    at TEXT NOT NULL
+                );
                 """
             )
             for alter_sql in (
@@ -186,6 +238,10 @@ class CampusLmsStore:
                 "webhook_deliveries",
                 "desk_request_events",
                 "desk_requests",
+                "campus_sessions",
+                "campus_login_attempts",
+                "campus_audit_log",
+                "campus_accounts",
             ):
                 conn.execute(f"DELETE FROM {table}")
 
@@ -245,6 +301,29 @@ class CampusLmsStore:
                 "INSERT INTO desk_request_events (request_id, event_type, occurred_at, department, detail) VALUES (:request_id, :event_type, :occurred_at, :department, :detail)",
                 data["desk_request_events"],
             )
+            pw_hash = get_cached_demo_password_hash()
+            staff_accounts = [
+                ("inst_kavita", "kavita.rao@campus.edu", "Dr. Kavita Rao", "instructor", "Database Systems"),
+                ("inst_arvind", "arvind.kulkarni@campus.edu", "Prof. Arvind Kulkarni", "instructor", "Probability and Statistics"),
+                ("staff_counselling", "counselling.desk@campus.edu", "Meenakshi Iyer", "desk_staff", "Counselling"),
+                ("staff_affairs", "affairs.desk@campus.edu", "Raghavendra Menon", "desk_staff", "Student Affairs"),
+                ("staff_financial", "financial.desk@campus.edu", "Nandini Kulkarni", "desk_staff", "Financial Aid"),
+                ("staff_hostel", "hostel.welfare@campus.edu", "Rajesh Nair", "desk_staff", "Hostel Welfare"),
+                ("officer_lumen", "support.officer@campus.edu", "Deepak Malhotra", "support_officer", "Student Support"),
+                ("oncall_lumen", "oncall.duty@campus.edu", "Anjali Deshmukh", "on_call_responder", "On-Call"),
+                ("staff_manager", "services.manager@campus.edu", "Dr. Sunita Verma", "services_manager", "Student Services"),
+                ("admin_lumen", "admin@campus.edu", "LUMEN Administrator", "campus_admin", "Administration"),
+            ]
+            for aid, email, name, role, dept in staff_accounts:
+                conn.execute(
+                    "INSERT INTO campus_accounts (id, email, name, role, department, password_hash, api_token) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (aid, email.lower(), name, role, dept, pw_hash, f"tok_{aid}"),
+                )
+            for s in data["students"]:
+                conn.execute(
+                    "INSERT INTO campus_accounts (id, email, name, role, department, password_hash, api_token) VALUES (?, ?, ?, 'student', NULL, ?, ?)",
+                    (s["id"], s["email"].lower(), s["name"], pw_hash, f"tok_{s['id']}"),
+                )
 
     def get_students(self) -> list[dict[str, Any]]:
         with self.connect() as conn:
@@ -815,3 +894,165 @@ class CampusLmsStore:
             updated["event_type"] = "request_followup"
             updated["detail"] = note
             return updated
+
+    def record_campus_audit(self, actor: str, action: str, target: str) -> None:
+        with self.connect() as conn:
+            conn.execute(
+                "INSERT INTO campus_audit_log (actor, action, target, at) VALUES (?, ?, ?, ?)",
+                (actor[:120], action[:120], target[:160], utc_now_iso()),
+            )
+
+    def list_campus_audit_log(self, limit: int = 100) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT id, actor, action, target, at FROM campus_audit_log ORDER BY id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_campus_accounts(self) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT id, email, name, role, department FROM campus_accounts ORDER BY role, id"
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def authenticate_campus_user(self, email: str, password: str) -> tuple[str, dict[str, Any] | None]:
+        norm_email = email.strip().lower()
+        now_dt = datetime.now(timezone.utc)
+        now_iso = utc_now_iso()
+        max_failures = get_login_max_failures()
+        lockout_minutes = get_login_lockout_minutes()
+
+        with self.connect() as conn:
+            attempt = conn.execute(
+                "SELECT email, failed_count, locked_until FROM campus_login_attempts WHERE email = ?",
+                (norm_email,),
+            ).fetchone()
+            if attempt and attempt["locked_until"]:
+                locked_dt = datetime.fromisoformat(attempt["locked_until"].replace("Z", "+00:00"))
+                if locked_dt > now_dt:
+                    conn.execute(
+                        "INSERT INTO campus_audit_log (actor, action, target, at) VALUES (?, ?, ?, ?)",
+                        (f"email:{norm_email}", "login_locked", "campus_portal", now_iso),
+                    )
+                    return "locked", None
+                conn.execute(
+                    "UPDATE campus_login_attempts SET failed_count = 0, locked_until = NULL, updated_at = ? WHERE email = ?",
+                    (now_iso, norm_email),
+                )
+
+            acc = conn.execute("SELECT * FROM campus_accounts WHERE email = ?", (norm_email,)).fetchone()
+            if not acc or not verify_password(acc["password_hash"], password):
+                new_cnt = (int(attempt["failed_count"]) + 1) if attempt else 1
+                locked_iso = (
+                    (now_dt + timedelta(minutes=lockout_minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                    if new_cnt >= max_failures
+                    else None
+                )
+                if attempt:
+                    conn.execute(
+                        "UPDATE campus_login_attempts SET failed_count = ?, locked_until = ?, updated_at = ? WHERE email = ?",
+                        (new_cnt, locked_iso, now_iso, norm_email),
+                    )
+                else:
+                    conn.execute(
+                        "INSERT INTO campus_login_attempts (email, failed_count, locked_until, updated_at) VALUES (?, ?, ?, ?)",
+                        (norm_email, new_cnt, locked_iso, now_iso),
+                    )
+                action_name = "login_locked" if locked_iso else "login_failed"
+                conn.execute(
+                    "INSERT INTO campus_audit_log (actor, action, target, at) VALUES (?, ?, ?, ?)",
+                    (f"email:{norm_email}", action_name, "campus_portal", now_iso),
+                )
+                return ("locked" if locked_iso else "invalid"), None
+
+            if acc["role"] == "student":
+                conn.execute(
+                    "INSERT INTO campus_audit_log (actor, action, target, at) VALUES (?, ?, ?, ?)",
+                    (f"student:{acc['id']}", "login_role_rejected", "campus_portal", now_iso),
+                )
+                return "student_rejected", None
+
+            conn.execute(
+                "UPDATE campus_login_attempts SET failed_count = 0, locked_until = NULL, updated_at = ? WHERE email = ?",
+                (now_iso, norm_email),
+            )
+            conn.execute(
+                "INSERT INTO campus_audit_log (actor, action, target, at) VALUES (?, ?, ?, ?)",
+                (f"{acc['role']}:{acc['id']}", "login_success", "campus_portal", now_iso),
+            )
+            user_dict = dict(acc)
+            user_dict.pop("password_hash", None)
+            return "ok", user_dict
+
+    def create_campus_session(self, account: dict[str, Any]) -> dict[str, Any]:
+        now_dt = datetime.now(timezone.utc)
+        ttl_h = get_session_ttl_hours()
+        sess_id = f"csess_{secrets.token_urlsafe(32)}"
+        csrf_tok = secrets.token_urlsafe(24)
+        created = now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+        expires = (now_dt + timedelta(hours=ttl_h)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with self.connect() as conn:
+            conn.execute(
+                "INSERT INTO campus_sessions (id, account_id, role, department, csrf_token, created_at, expires_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)",
+                (sess_id, account["id"], account["role"], account.get("department"), csrf_tok, created, expires),
+            )
+        return {
+            "id": sess_id,
+            "account_id": account["id"],
+            "role": account["role"],
+            "department": account.get("department"),
+            "csrf_token": csrf_tok,
+            "expires_at": expires,
+        }
+
+    def resolve_campus_session(
+        self,
+        session_id: str | None,
+        method: str = "GET",
+        csrf_val: str | None = None,
+        enforce_csrf: bool = True,
+    ) -> tuple[str, dict[str, Any] | None]:
+        if not session_id:
+            return "missing", None
+        with self.connect() as conn:
+            sess = conn.execute("SELECT * FROM campus_sessions WHERE id = ?", (session_id,)).fetchone()
+            if not sess or sess["revoked_at"] is not None:
+                return "invalid", None
+            exp_dt = datetime.fromisoformat(sess["expires_at"].replace("Z", "+00:00"))
+            if exp_dt <= datetime.now(timezone.utc):
+                return "expired", None
+            if enforce_csrf and method.upper() in ("POST", "PUT", "PATCH", "DELETE"):
+                if not csrf_val or not hmac.compare_digest(csrf_val, sess["csrf_token"]):
+                    return "csrf_invalid", None
+            acc = conn.execute(
+                "SELECT id, email, name, role, department FROM campus_accounts WHERE id = ?",
+                (sess["account_id"],),
+            ).fetchone()
+            if not acc:
+                return "invalid", None
+            out = dict(acc)
+            out["csrf_token"] = sess["csrf_token"]
+            return "ok", out
+
+    def revoke_campus_session(self, session_id: str | None) -> None:
+        if not session_id:
+            return
+        now_iso = utc_now_iso()
+        with self.connect() as conn:
+            sess = conn.execute("SELECT account_id, role, revoked_at FROM campus_sessions WHERE id = ?", (session_id,)).fetchone()
+            if sess and sess["revoked_at"] is None:
+                conn.execute("UPDATE campus_sessions SET revoked_at = ? WHERE id = ?", (now_iso, session_id))
+                conn.execute(
+                    "INSERT INTO campus_audit_log (actor, action, target, at) VALUES (?, ?, ?, ?)",
+                    (f"{sess['role']}:{sess['account_id']}", "logout", "campus_portal", now_iso),
+                )
+
+    def resolve_campus_api_token(self, token: str) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            acc = conn.execute(
+                "SELECT id, email, name, role, department FROM campus_accounts WHERE api_token = ?",
+                (token.strip(),),
+            ).fetchone()
+            return dict(acc) if acc else None

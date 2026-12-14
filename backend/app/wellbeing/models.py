@@ -141,3 +141,24 @@ class WellbeingAuditLog(WellbeingBase):
     action: Mapped[str] = mapped_column(String(120), nullable=False)
     target: Mapped[str] = mapped_column(String(160), nullable=False)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class AuthSession(WellbeingBase):
+    __tablename__ = "auth_sessions"
+
+    id: Mapped[str] = mapped_column(String(96), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    role: Mapped[str] = mapped_column(String(32), nullable=False)
+    csrf_token: Mapped[str] = mapped_column(String(96), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class LoginAttempt(WellbeingBase):
+    __tablename__ = "login_attempts"
+
+    email: Mapped[str] = mapped_column(String(160), primary_key=True)
+    failed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)

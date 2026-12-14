@@ -1,45 +1,57 @@
-from datetime import datetime, timezone
-from fastapi import Depends, Header, HTTPException
+import hmac
+import secrets
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from backend.app.env_config import (
+    get_login_lockout_minutes,
+    get_login_max_failures,
+    get_session_ttl_hours,
+)
+from backend.app.wellbeing.config import load_policy_matrix_config
 from backend.app.wellbeing.db import get_wellbeing_db
-from backend.app.wellbeing.models import WellbeingAccount, WellbeingAuditLog
+from backend.app.wellbeing.models import (
+    AuthSession,
+    LoginAttempt,
+    WellbeingAccount,
+    WellbeingAuditLog,
+)
+from backend.app.wellbeing.security import verify_password
 
-VALID_ROLES = {"student", "services_staff", "services_manager", "admin"}
+UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
-ENDPOINT_POLICY: dict[str, set[str]] = {
-    "wellbeing_home": {"student"},
-    "wellbeing_checkin_form": {"student"},
-    "wellbeing_checkin_submit": {"student"},
-    "wellbeing_checkin_history": {"student"},
-    "wellbeing_finding_answer": {"student"},
-    "wellbeing_requests_list": {"student"},
-    "wellbeing_requests_create": {"student"},
-    "wellbeing_request_followup": {"student"},
-    "wellbeing_request_capsule_attach": {"student"},
-    "wellbeing_request_capsule_detach": {"student"},
-    "wellbeing_directory": {"student", "services_staff", "services_manager", "admin"},
-    "wellbeing_helplines": {"student", "services_staff", "services_manager", "admin"},
-    "wellbeing_privacy_view": {"student"},
-    "wellbeing_privacy_consents": {"student"},
-    "wellbeing_consents_list": {"student"},
-    "wellbeing_consent_grant": {"student"},
-    "wellbeing_consent_revoke": {"student"},
-    "wellbeing_privacy_settings": {"student"},
-    "wellbeing_privacy_export": {"student"},
-    "wellbeing_privacy_delete": {"student"},
-    "staff_requests_list": {"services_staff", "services_manager", "admin"},
-    "staff_request_assign": {"services_staff", "services_manager"},
-    "staff_request_status": {"services_staff", "services_manager"},
-    "staff_request_respond": {"services_staff", "services_manager"},
-    "staff_request_redirect": {"services_staff", "services_manager"},
-    "staff_request_resolve": {"services_staff", "services_manager"},
-    "staff_request_capsule_read": {"services_staff", "services_manager"},
-    "staff_desk_metrics": {"services_manager", "admin"},
-    "staff_manager_insights": {"services_manager", "admin"},
-    "admin_retention_run": {"admin"},
-    "admin_audit_log": {"services_manager", "admin"},
-}
+
+def _as_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+
+
+def get_valid_roles() -> set[str]:
+    cfg = load_policy_matrix_config()
+    return set(cfg.get("roles") or [])
+
+
+def get_endpoint_policy() -> dict[str, set[str]]:
+    cfg = load_policy_matrix_config()
+    endpoints = cfg.get("endpoints") or {}
+    return {k: set(v.get("roles") or []) for k, v in endpoints.items()}
+
+
+def get_campus_route_roles(route_key: str) -> set[str]:
+    cfg = load_policy_matrix_config()
+    routes = cfg.get("campus_routes") or {}
+    entry = routes.get(route_key) or {}
+    return set(entry.get("roles") or [])
+
+
+def get_campus_landing(role: str) -> str:
+    cfg = load_policy_matrix_config()
+    landings = cfg.get("campus_landings") or {}
+    return str(landings.get(role, "/login"))
 
 
 def record_audit(db: Session, actor: str, action: str, target: str) -> None:
@@ -54,19 +66,152 @@ def record_audit(db: Session, actor: str, action: str, target: str) -> None:
     db.flush()
 
 
+def authenticate_account(
+    db: Session,
+    email: str,
+    password: str,
+    allowed_roles: set[str] | None = None,
+) -> WellbeingAccount:
+    norm_email = email.strip().lower()
+    now = datetime.now(timezone.utc)
+    max_failures = get_login_max_failures()
+    lockout_minutes = get_login_lockout_minutes()
+
+    attempt = db.query(LoginAttempt).filter(LoginAttempt.email == norm_email).first()
+    if attempt and attempt.locked_until is not None:
+        locked_until = _as_utc(attempt.locked_until)
+        if locked_until and locked_until > now:
+            record_audit(db, actor=f"email:{norm_email}", action="login_locked", target="lumen_auth")
+            db.commit()
+            raise HTTPException(status_code=429, detail="account_temporarily_locked")
+        attempt.failed_count = 0
+        attempt.locked_until = None
+        attempt.updated_at = now
+
+    acc = db.query(WellbeingAccount).filter(WellbeingAccount.email == norm_email).first()
+    if not acc or not verify_password(acc.password_hash, password):
+        if attempt is None:
+            attempt = LoginAttempt(email=norm_email, failed_count=1, locked_until=None, updated_at=now)
+            db.add(attempt)
+        else:
+            attempt.failed_count += 1
+            attempt.updated_at = now
+        if attempt.failed_count >= max_failures:
+            attempt.locked_until = now + timedelta(minutes=lockout_minutes)
+            record_audit(db, actor=f"email:{norm_email}", action="login_locked", target="lumen_auth")
+            db.commit()
+            raise HTTPException(status_code=429, detail="account_temporarily_locked")
+        record_audit(db, actor=f"email:{norm_email}", action="login_failed", target="lumen_auth")
+        db.commit()
+        raise HTTPException(status_code=401, detail="invalid_credentials")
+
+    if allowed_roles is not None and acc.role not in allowed_roles:
+        record_audit(db, actor=f"{acc.role}:{acc.id}", action="login_role_rejected", target="lumen_auth")
+        db.commit()
+        raise HTTPException(status_code=403, detail="role_not_permitted_for_portal")
+
+    if attempt is not None:
+        attempt.failed_count = 0
+        attempt.locked_until = None
+        attempt.updated_at = now
+
+    record_audit(db, actor=f"{acc.role}:{acc.id}", action="login_success", target="lumen_auth")
+    db.commit()
+    return acc
+
+
+def create_auth_session(db: Session, account: WellbeingAccount) -> AuthSession:
+    now = datetime.now(timezone.utc)
+    ttl_hours = get_session_ttl_hours()
+    sess = AuthSession(
+        id=f"sess_{secrets.token_urlsafe(32)}",
+        account_id=account.id,
+        role=account.role,
+        csrf_token=secrets.token_urlsafe(24),
+        created_at=now,
+        expires_at=now + timedelta(hours=ttl_hours),
+        revoked_at=None,
+    )
+    db.add(sess)
+    db.commit()
+    return sess
+
+
+def resolve_cookie_session(
+    db: Session,
+    session_id: str,
+    method: str,
+    csrf_header: str | None,
+    enforce_csrf: bool = True,
+) -> tuple[WellbeingAccount, AuthSession]:
+    now = datetime.now(timezone.utc)
+    sess = db.query(AuthSession).filter(AuthSession.id == session_id).first()
+    if not sess or sess.revoked_at is not None:
+        raise HTTPException(status_code=401, detail="invalid_session")
+    exp = _as_utc(sess.expires_at)
+    if exp is None or exp <= now:
+        raise HTTPException(status_code=401, detail="session_expired")
+    if enforce_csrf and method.upper() in UNSAFE_METHODS:
+        if not csrf_header or not hmac.compare_digest(csrf_header, sess.csrf_token):
+            raise HTTPException(status_code=403, detail="csrf_token_invalid")
+    acc = db.query(WellbeingAccount).filter(WellbeingAccount.id == sess.account_id).first()
+    if not acc:
+        raise HTTPException(status_code=401, detail="account_not_found")
+    return acc, sess
+
+
+def revoke_auth_session(db: Session, session_id: str | None) -> None:
+    if not session_id:
+        return
+    sess = db.query(AuthSession).filter(AuthSession.id == session_id).first()
+    if sess and sess.revoked_at is None:
+        sess.revoked_at = datetime.now(timezone.utc)
+        record_audit(db, actor=f"{sess.role}:{sess.account_id}", action="logout", target="lumen_auth")
+        db.commit()
+
+
+def resolve_account_from_request(
+    db: Session,
+    request: Request | None,
+    authorization: str | None,
+    query_token: str | None = None,
+) -> WellbeingAccount:
+    cfg = load_policy_matrix_config()
+    cookie_name = str((cfg.get("auth") or {}).get("cookie_name_lumen", "lumen_session"))
+    csrf_header_name = str((cfg.get("auth") or {}).get("csrf_header", "X-CSRF-Token"))
+
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization.split(" ", 1)[1].strip()
+        account = db.query(WellbeingAccount).filter(WellbeingAccount.active_token == token).first()
+        if not account:
+            raise HTTPException(status_code=401, detail="invalid_bearer_token")
+        return account
+
+    if request is not None:
+        sess_cookie = request.cookies.get(cookie_name)
+        if sess_cookie:
+            csrf_val = request.headers.get(csrf_header_name)
+            acc, _ = resolve_cookie_session(db, sess_cookie, request.method, csrf_val, enforce_csrf=True)
+            return acc
+
+    if query_token:
+        account = db.query(WellbeingAccount).filter(WellbeingAccount.active_token == query_token.strip()).first()
+        if not account:
+            raise HTTPException(status_code=401, detail="invalid_bearer_token")
+        return account
+
+    raise HTTPException(status_code=401, detail="missing_authentication")
+
+
 def authorize_endpoint(
     db: Session,
     authorization: str | None,
     endpoint_key: str,
+    request: Request | None = None,
 ) -> WellbeingAccount:
-    if not authorization or not authorization.lower().startswith("bearer "):
-        raise HTTPException(status_code=401, detail="missing_bearer_token")
-    token = authorization.split(" ", 1)[1].strip()
-    account = db.query(WellbeingAccount).filter(WellbeingAccount.active_token == token).first()
-    if not account:
-        raise HTTPException(status_code=401, detail="invalid_bearer_token")
-
-    allowed = ENDPOINT_POLICY.get(endpoint_key)
+    account = resolve_account_from_request(db, request, authorization)
+    policy = get_endpoint_policy()
+    allowed = policy.get(endpoint_key)
     if allowed is None or account.role not in allowed:
         record_audit(db, actor=f"{account.role}:{account.id}", action="access_denied", target=endpoint_key)
         db.commit()
@@ -76,9 +221,10 @@ def authorize_endpoint(
 
 def require_policy(endpoint_key: str):
     def _dependency(
+        request: Request,
         authorization: str | None = Header(default=None),
         wb_db: Session = Depends(get_wellbeing_db),
     ) -> WellbeingAccount:
-        return authorize_endpoint(wb_db, authorization, endpoint_key)
+        return authorize_endpoint(wb_db, authorization, endpoint_key, request=request)
 
     return Depends(_dependency)

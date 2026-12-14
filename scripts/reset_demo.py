@@ -24,8 +24,9 @@ from backend.app.wellbeing.models import (
     WellbeingEvidence,
     WellbeingFinding,
 )
+from backend.app.env_config import get_demo_password
 from backend.app.wellbeing.seed import seed_wellbeing_data
-from scripts.seed_lumen import seed_through_campus_lms
+from scripts.seed_lumen import seed_through_campus_lms, write_demo_accounts_doc
 
 
 def _remove_sqlite_files(data_dir: Path, stem: str) -> None:
@@ -79,6 +80,11 @@ def reset_all_demo_data() -> float:
     try:
         seeded = seed_through_campus_lms(db)
         wb_seeded = seed_wellbeing_data(wb_db, academic_db=db)
+        from apps.campus_lms.store import CampusLmsStore
+
+        campus_store = CampusLmsStore()
+        staff_rows = [a for a in campus_store.get_campus_accounts() if a["role"] != "student"]
+        write_demo_accounts_doc(seeded, staff_rows, get_demo_password())
     finally:
         wb_db.close()
         db.close()

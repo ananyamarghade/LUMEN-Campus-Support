@@ -145,13 +145,19 @@
       <div class="clock-bar">
         <span class="week-badge">Simulated Week {{ current_week }}</span>
         <form method="post" action="/console/clock" style="margin:0;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
           <button type="submit" class="accent">Advance Week</button>
         </form>
         <form method="post" action="/console/reset" style="margin:0;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
           <button type="submit" class="secondary">Reset Campus Seed</button>
         </form>
         <a href="/desk" style="font-size:12px;color:#2B6CB0;font-weight:600;text-decoration:none;">Services Desk</a>
         <a href="/desk/insights" style="font-size:12px;color:#2B6CB0;font-weight:600;text-decoration:none;">Manager Insights</a>
+        <form method="post" action="/logout" style="margin:0;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+          <button type="submit" class="secondary">Sign out</button>
+        </form>
       </div>
     </header>
 
@@ -163,6 +169,7 @@
       <section class="card">
         <h2>Post Assessment Score</h2>
         <form method="post" action="/console/score">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
           <label for="score_student">Student</label>
           <select id="score_student" name="student_id">
             {% for student in students %}
@@ -185,6 +192,7 @@
       <section class="card">
         <h2>Record Submission</h2>
         <form method="post" action="/console/submission">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
           <label for="sub_student">Student</label>
           <select id="sub_student" name="student_id">
             {% for student in students %}
@@ -206,6 +214,7 @@
       <section class="card">
         <h2>Mark Attendance</h2>
         <form method="post" action="/console/attendance">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
           <label for="att_student">Student</label>
           <select id="att_student" name="student_id">
             {% for student in students %}
@@ -237,10 +246,12 @@
           <span style="font-size:12px;color:#4A606D;">Delivery: {{ "Paused" if webhook_paused else "Active" }}</span>
           {% if webhook_paused %}
           <form method="post" action="/console/deliveries/resume" style="margin:0;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
             <button type="submit" class="accent">Resume Delivery</button>
           </form>
           {% else %}
           <form method="post" action="/console/deliveries/pause" style="margin:0;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
             <button type="submit" class="secondary">Pause Delivery</button>
           </form>
           {% endif %}
@@ -268,6 +279,7 @@
               <td>{{ d.created_at }}</td>
               <td>
                 <form method="post" action="/console/deliveries/{{ d.id }}/retry" style="margin:0;">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
                   <button type="submit" class="secondary">Retry</button>
                 </form>
               </td>

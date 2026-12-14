@@ -1,7 +1,6 @@
 import hashlib
 import hmac
 import json
-import os
 import secrets
 import time
 from pathlib import Path
@@ -9,7 +8,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 import httpx
-from fastapi import FastAPI, Form, Header, HTTPException, Query, Request
+from fastapi import FastAPI, Form, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
@@ -17,6 +16,16 @@ from pydantic import BaseModel
 
 from apps.campus_lms.seed_data import DESK_DEPARTMENTS
 from apps.campus_lms.store import CampusLmsStore
+from backend.app.env_config import (
+    get_cors_origins,
+    get_frontend_url,
+    get_session_ttl_hours,
+    get_webhook_secret,
+    get_webhook_url,
+    is_cookie_secure,
+)
+from backend.app.wellbeing.config import load_policy_matrix_config
+from backend.app.wellbeing.policy import get_campus_landing, get_campus_route_roles
 
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
@@ -30,14 +39,6 @@ SCOPE_DESCRIPTIONS = {
     "activity:read": "Read weekly course activity counts",
     "support_requests:read": "Read Student Services desk request queue and status updates",
 }
-
-
-def get_webhook_secret() -> str:
-    return os.environ.get("LUMEN_WEBHOOK_SECRET", "lumen-campus-webhook-secret-2026")
-
-
-def get_webhook_url() -> str:
-    return os.environ.get("LUMEN_WEBHOOK_URL", "http://127.0.0.1:8000/v1/webhooks/lms")
 
 
 def sign_webhook_payload(payload: dict[str, Any], secret: str, timestamp: str, delivery_id: str) -> tuple[bytes, str]:
@@ -148,13 +149,84 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
     app = FastAPI(title="Campus LMS Demo Server", version="1.0.0")
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=get_cors_origins(),
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
     )
     store = CampusLmsStore(db_path=db_path)
     app.state.store = store
+
+    def _cookie_name() -> str:
+        cfg = load_policy_matrix_config()
+        return str((cfg.get("auth") or {}).get("cookie_name_campus", "campus_session"))
+
+    def _csrf_header() -> str:
+        cfg = load_policy_matrix_config()
+        return str((cfg.get("auth") or {}).get("csrf_header", "X-CSRF-Token"))
+
+    def _set_campus_cookies(response: Response, sess: dict[str, Any]) -> None:
+        max_age = get_session_ttl_hours() * 3600
+        secure = is_cookie_secure()
+        response.set_cookie(
+            key=_cookie_name(),
+            value=sess["id"],
+            httponly=True,
+            samesite="lax",
+            secure=secure,
+            max_age=max_age,
+            path="/",
+        )
+        response.set_cookie(
+            key="campus_csrf",
+            value=sess["csrf_token"],
+            httponly=False,
+            samesite="lax",
+            secure=secure,
+            max_age=max_age,
+            path="/",
+        )
+
+    def _clear_campus_cookies(response: Response) -> None:
+        response.delete_cookie(key=_cookie_name(), path="/")
+        response.delete_cookie(key="campus_csrf", path="/")
+
+    async def _require_campus_user(request: Request, route_key: str) -> dict[str, Any]:
+        allowed_roles = get_campus_route_roles(route_key)
+        auth_hdr = request.headers.get("authorization")
+        if auth_hdr and auth_hdr.lower().startswith("bearer "):
+            tok = auth_hdr.split(" ", 1)[1].strip()
+            user = store.resolve_campus_api_token(tok)
+            if not user:
+                raise HTTPException(status_code=401, detail="invalid_campus_token")
+            if user["role"] not in allowed_roles:
+                raise HTTPException(status_code=403, detail=f"role_not_authorized:{user['role']}")
+            user["csrf_token"] = ""
+            return user
+
+        sess_cookie = request.cookies.get(_cookie_name())
+        csrf_val = request.headers.get(_csrf_header())
+        if not csrf_val and request.method.upper() in ("POST", "PUT", "PATCH", "DELETE"):
+            ctype = request.headers.get("content-type", "")
+            if "application/x-www-form-urlencoded" in ctype or "multipart/form-data" in ctype:
+                form_data = await request.form()
+                raw_csrf = form_data.get("csrf_token")
+                csrf_val = str(raw_csrf) if raw_csrf is not None else None
+
+        status, user = store.resolve_campus_session(
+            sess_cookie,
+            method=request.method,
+            csrf_val=csrf_val,
+            enforce_csrf=True,
+        )
+        if status == "csrf_invalid":
+            raise HTTPException(status_code=403, detail="csrf_token_invalid")
+        if status != "ok" or user is None:
+            raise HTTPException(status_code=401, detail="campus_authentication_required")
+        if user["role"] not in allowed_roles:
+            store.record_campus_audit(f"{user['role']}:{user['id']}", "access_denied", route_key)
+            raise HTTPException(status_code=403, detail=f"role_not_authorized:{user['role']}")
+        return user
 
     def require_bearer(authorization: str | None, scope: str) -> dict[str, Any]:
         if not authorization or not authorization.lower().startswith("bearer "):
@@ -169,14 +241,113 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
     def health() -> dict[str, Any]:
         return {"status": "ok", "current_week": store.get_current_week()}
 
+    @app.get("/", response_class=HTMLResponse)
+    def root_redirect(request: Request) -> RedirectResponse:
+        status, user = store.resolve_campus_session(request.cookies.get(_cookie_name()), "GET", None, enforce_csrf=False)
+        if status == "ok" and user:
+            return RedirectResponse(url=get_campus_landing(user["role"]), status_code=302)
+        return RedirectResponse(url="/login", status_code=302)
+
+    @app.get("/login", response_class=HTMLResponse)
+    def login_page(request: Request, msg: str = Query(default="")) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request=request,
+            name="login.html",
+            context={"error_message": msg},
+        )
+
+    @app.post("/login")
+    async def login_submit(request: Request) -> Response:
+        ctype = request.headers.get("content-type", "")
+        if "application/json" in ctype:
+            body = await request.json()
+            email = str(body.get("email", ""))
+            password = str(body.get("password", ""))
+            wants_json = True
+        else:
+            form = await request.form()
+            email = str(form.get("email", ""))
+            password = str(form.get("password", ""))
+            wants_json = "application/json" in request.headers.get("accept", "")
+
+        status, acc = store.authenticate_campus_user(email, password)
+        if status == "locked":
+            if wants_json:
+                return JSONResponse({"detail": "account_temporarily_locked"}, status_code=429)
+            return templates.TemplateResponse(
+                request=request,
+                name="login.html",
+                context={"error_message": "Too many failed sign-in attempts. Wait 15 minutes before trying again."},
+                status_code=429,
+            )
+        if status == "student_rejected":
+            if wants_json:
+                return JSONResponse({"detail": "role_not_permitted_for_portal"}, status_code=403)
+            return templates.TemplateResponse(
+                request=request,
+                name="login.html",
+                context={"error_message": "Student accounts sign in through the LUMEN Student App, not the Campus Portal."},
+                status_code=403,
+            )
+        if status != "ok" or acc is None:
+            if wants_json:
+                return JSONResponse({"detail": "invalid_credentials"}, status_code=401)
+            return templates.TemplateResponse(
+                request=request,
+                name="login.html",
+                context={"error_message": "Invalid campus email or password."},
+                status_code=401,
+            )
+
+        sess = store.create_campus_session(acc)
+        landing = get_campus_landing(acc["role"])
+        if wants_json:
+            resp: Response = JSONResponse(
+                {
+                    "authenticated": True,
+                    "role": acc["role"],
+                    "department": acc.get("department"),
+                    "landing": landing,
+                    "csrf_token": sess["csrf_token"],
+                    "expires_at": sess["expires_at"],
+                }
+            )
+        else:
+            resp = RedirectResponse(url=landing, status_code=303)
+        _set_campus_cookies(resp, sess)
+        return resp
+
+    @app.post("/logout")
+    async def campus_logout(request: Request) -> Response:
+        sess_cookie = request.cookies.get(_cookie_name())
+        csrf_val = request.headers.get(_csrf_header())
+        if not csrf_val:
+            ctype = request.headers.get("content-type", "")
+            if "application/x-www-form-urlencoded" in ctype or "multipart/form-data" in ctype:
+                form = await request.form()
+                raw_csrf = form.get("csrf_token")
+                csrf_val = str(raw_csrf) if raw_csrf is not None else None
+        if sess_cookie:
+            status, _ = store.resolve_campus_session(sess_cookie, "POST", csrf_val, enforce_csrf=True)
+            if status == "csrf_invalid":
+                raise HTTPException(status_code=403, detail="csrf_token_invalid")
+            store.revoke_campus_session(sess_cookie)
+        wants_json = "application/json" in request.headers.get("accept", "")
+        resp: Response = JSONResponse({"logged_out": True}) if wants_json else RedirectResponse(url="/login", status_code=303)
+        _clear_campus_cookies(resp)
+        return resp
+
     @app.get("/oauth/authorize", response_class=HTMLResponse)
     def oauth_authorize_page(
         request: Request,
-        redirect_uri: str = Query(default="http://127.0.0.1:5173/integrations"),
+        redirect_uri: str = Query(default=""),
         state: str = Query(default=""),
         scope: str = Query(default="courses:read assessments:read submissions:read scores:read attendance:read activity:read"),
-        student_id: str = Query(default="stu_aanya"),
+        student_id: str = Query(default=""),
     ) -> HTMLResponse:
+        target_redirect = redirect_uri or f"{get_frontend_url()}/integrations"
+        students = store.get_students()
+        selected_sid = student_id or (students[0]["id"] if students else "")
         requested = [s.strip() for s in scope.split() if s.strip() in SCOPE_DESCRIPTIONS]
         if not requested:
             requested = list(SCOPE_DESCRIPTIONS.keys())
@@ -185,11 +356,11 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
             request=request,
             name="consent.html",
             context={
-                "redirect_uri": redirect_uri,
+                "redirect_uri": target_redirect,
                 "state": state,
                 "scopes": scopes_list,
-                "students": store.get_students(),
-                "selected_student_id": student_id,
+                "students": students,
+                "selected_student_id": selected_sid,
             },
         )
 
@@ -285,11 +456,17 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
         )
 
     @app.get("/desk", response_class=HTMLResponse)
-    def desk_page(
+    async def desk_page(
         request: Request,
         role: str = Query(default="counsellor"),
         msg: str = Query(default=""),
-    ) -> HTMLResponse:
+    ) -> Response:
+        try:
+            user = await _require_campus_user(request, "campus_desk")
+        except HTTPException as exc:
+            if exc.status_code == 401 and "text/html" in request.headers.get("accept", ""):
+                return RedirectResponse(url="/login", status_code=302)
+            raise
         reqs = store.list_desk_requests(page=1, page_size=50)["items"]
         return templates.TemplateResponse(
             request=request,
@@ -298,6 +475,8 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
                 "requests": reqs,
                 "departments": DESK_DEPARTMENTS,
                 "role": role,
+                "current_user": user,
+                "csrf_token": user.get("csrf_token", ""),
                 "deliveries": store.list_webhook_deliveries(),
                 "webhook_paused": store.is_webhook_paused(),
                 "message": msg,
@@ -305,68 +484,144 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
         )
 
     @app.get("/desk/insights", response_class=HTMLResponse)
-    def desk_insights_page(request: Request) -> HTMLResponse:
+    async def desk_insights_page(request: Request) -> Response:
+        try:
+            user = await _require_campus_user(request, "campus_insights")
+        except HTTPException as exc:
+            if exc.status_code == 401 and "text/html" in request.headers.get("accept", ""):
+                return RedirectResponse(url="/login", status_code=302)
+            raise
         insights = store.get_desk_manager_insights(min_cell_size=5)
         return templates.TemplateResponse(
             request=request,
             name="desk_insights.html",
-            context={"insights": insights},
+            context={"insights": insights, "current_user": user, "csrf_token": user.get("csrf_token", "")},
+        )
+
+    @app.get("/officer", response_class=HTMLResponse)
+    async def officer_landing(request: Request) -> Response:
+        try:
+            user = await _require_campus_user(request, "campus_officer")
+        except HTTPException as exc:
+            if exc.status_code == 401 and "text/html" in request.headers.get("accept", ""):
+                return RedirectResponse(url="/login", status_code=302)
+            raise
+        return HTMLResponse(
+            f"<html><body><h1>Support Officer Queue</h1><p>Signed in as {user['name']} ({user['role']}).</p>"
+            f"<form method='post' action='/logout'><input type='hidden' name='csrf_token' value='{user.get('csrf_token','')}' /><button type='submit'>Sign out</button></form></body></html>"
+        )
+
+    @app.get("/oncall", response_class=HTMLResponse)
+    async def oncall_landing(request: Request) -> Response:
+        try:
+            user = await _require_campus_user(request, "campus_oncall")
+        except HTTPException as exc:
+            if exc.status_code == 401 and "text/html" in request.headers.get("accept", ""):
+                return RedirectResponse(url="/login", status_code=302)
+            raise
+        return HTMLResponse(
+            f"<html><body><h1>On-Call Urgent Queue</h1><p>Signed in as {user['name']} ({user['role']}).</p>"
+            f"<form method='post' action='/logout'><input type='hidden' name='csrf_token' value='{user.get('csrf_token','')}' /><button type='submit'>Sign out</button></form></body></html>"
+        )
+
+    @app.get("/admin", response_class=HTMLResponse)
+    async def admin_landing(request: Request) -> Response:
+        try:
+            user = await _require_campus_user(request, "campus_admin_panel")
+        except HTTPException as exc:
+            if exc.status_code == 401 and "text/html" in request.headers.get("accept", ""):
+                return RedirectResponse(url="/login", status_code=302)
+            raise
+        return HTMLResponse(
+            f"<html><body><h1>Campus Admin Console</h1><p>Signed in as {user['name']} ({user['role']}).</p>"
+            f"<p><a href='/console'>Webhook &amp; LMS Console</a> | <a href='/desk/insights'>Manager Insights</a></p>"
+            f"<form method='post' action='/logout'><input type='hidden' name='csrf_token' value='{user.get('csrf_token','')}' /><button type='submit'>Sign out</button></form></body></html>"
         )
 
     @app.post("/desk/followup")
-    def desk_followup_form(request_id: str = Form(...), detail: str = Form(default="Follow-up reviewed")) -> RedirectResponse:
+    async def desk_followup_form(
+        request: Request,
+        request_id: str = Form(...),
+        detail: str = Form(default="Follow-up reviewed"),
+    ) -> RedirectResponse:
+        await _require_campus_user(request, "campus_desk")
         ev = store.record_desk_followup(request_id, detail)
         dlv = emit_webhook(store, ev)
         msg = f"Handled follow-up for {request_id} (webhook {dlv['status_code'] or dlv['detail']})."
         return RedirectResponse(url=f"/desk?{urlencode({'msg': msg})}", status_code=303)
 
     @app.post("/desk/assign")
-    def desk_assign_form(request_id: str = Form(...), assignee: str = Form(...)) -> RedirectResponse:
+    async def desk_assign_form(
+        request: Request,
+        request_id: str = Form(...),
+        assignee: str = Form(...),
+    ) -> RedirectResponse:
+        await _require_campus_user(request, "campus_desk")
         ev = store.assign_desk_request(request_id, assignee)
         dlv = emit_webhook(store, ev)
         msg = f"Assigned {request_id} to {assignee} (webhook {dlv['status_code'] or dlv['detail']})."
         return RedirectResponse(url=f"/desk?{urlencode({'msg': msg})}", status_code=303)
 
     @app.post("/desk/status")
-    def desk_status_form(request_id: str = Form(...), status: str = Form(...)) -> RedirectResponse:
+    async def desk_status_form(
+        request: Request,
+        request_id: str = Form(...),
+        status: str = Form(...),
+    ) -> RedirectResponse:
+        await _require_campus_user(request, "campus_desk")
         ev = store.update_desk_request_status(request_id, status)
         dlv = emit_webhook(store, ev)
         msg = f"Updated {request_id} to {status} (webhook {dlv['status_code'] or dlv['detail']})."
         return RedirectResponse(url=f"/desk?{urlencode({'msg': msg})}", status_code=303)
 
     @app.post("/desk/redirect")
-    def desk_redirect_form(request_id: str = Form(...), department: str = Form(...)) -> RedirectResponse:
+    async def desk_redirect_form(
+        request: Request,
+        request_id: str = Form(...),
+        department: str = Form(...),
+    ) -> RedirectResponse:
+        await _require_campus_user(request, "campus_desk")
         ev = store.redirect_desk_request(request_id, department)
         dlv = emit_webhook(store, ev)
         msg = f"Redirected {request_id} to {department} (webhook {dlv['status_code'] or dlv['detail']})."
         return RedirectResponse(url=f"/desk?{urlencode({'msg': msg})}", status_code=303)
 
     @app.post("/desk/api/requests/{request_id}/assign")
-    def desk_api_assign(request_id: str, payload: DeskAssignPayload) -> dict[str, Any]:
+    async def desk_api_assign(request: Request, request_id: str, payload: DeskAssignPayload) -> dict[str, Any]:
+        await _require_campus_user(request, "campus_desk")
         ev = store.assign_desk_request(request_id, payload.assignee)
         dlv = emit_webhook(store, ev)
         return {"event": ev, "webhook": dlv}
 
     @app.post("/desk/api/requests/{request_id}/status")
-    def desk_api_status(request_id: str, payload: DeskStatusPayload) -> dict[str, Any]:
+    async def desk_api_status(request: Request, request_id: str, payload: DeskStatusPayload) -> dict[str, Any]:
+        await _require_campus_user(request, "campus_desk")
         ev = store.update_desk_request_status(request_id, payload.status, payload.detail)
         dlv = emit_webhook(store, ev)
         return {"event": ev, "webhook": dlv}
 
     @app.post("/desk/api/requests/{request_id}/redirect")
-    def desk_api_redirect(request_id: str, payload: DeskRedirectPayload) -> dict[str, Any]:
+    async def desk_api_redirect(request: Request, request_id: str, payload: DeskRedirectPayload) -> dict[str, Any]:
+        await _require_campus_user(request, "campus_desk")
         ev = store.redirect_desk_request(request_id, payload.department, payload.detail)
         dlv = emit_webhook(store, ev)
         return {"event": ev, "webhook": dlv}
 
     @app.post("/desk/api/requests/{request_id}/followup")
-    def desk_api_followup(request_id: str, payload: DeskFollowupPayload) -> dict[str, Any]:
+    async def desk_api_followup(request: Request, request_id: str, payload: DeskFollowupPayload) -> dict[str, Any]:
+        await _require_campus_user(request, "campus_desk")
         ev = store.record_desk_followup(request_id, payload.detail)
         dlv = emit_webhook(store, ev)
         return {"event": ev, "webhook": dlv}
 
     @app.get("/console", response_class=HTMLResponse)
-    def console_page(request: Request, msg: str = Query(default="")) -> HTMLResponse:
+    async def console_page(request: Request, msg: str = Query(default="")) -> Response:
+        try:
+            user = await _require_campus_user(request, "campus_console")
+        except HTTPException as exc:
+            if exc.status_code == 401 and "text/html" in request.headers.get("accept", ""):
+                return RedirectResponse(url="/login", status_code=302)
+            raise
         return templates.TemplateResponse(
             request=request,
             name="console.html",
@@ -377,22 +632,27 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
                 "current_week": store.get_current_week(),
                 "webhook_paused": store.is_webhook_paused(),
                 "deliveries": store.list_webhook_deliveries(),
+                "current_user": user,
+                "csrf_token": user.get("csrf_token", ""),
                 "message": msg,
             },
         )
 
     @app.post("/console/deliveries/pause")
-    def console_pause_deliveries() -> RedirectResponse:
+    async def console_pause_deliveries(request: Request) -> RedirectResponse:
+        await _require_campus_user(request, "campus_console")
         store.set_webhook_paused(True)
         return RedirectResponse(url="/console?msg=Webhook+delivery+paused", status_code=303)
 
     @app.post("/console/deliveries/resume")
-    def console_resume_deliveries() -> RedirectResponse:
+    async def console_resume_deliveries(request: Request) -> RedirectResponse:
+        await _require_campus_user(request, "campus_console")
         store.set_webhook_paused(False)
         return RedirectResponse(url="/console?msg=Webhook+delivery+resumed", status_code=303)
 
     @app.post("/console/deliveries/{delivery_id}/retry")
-    def console_retry_delivery(delivery_id: str) -> RedirectResponse:
+    async def console_retry_delivery(request: Request, delivery_id: str) -> RedirectResponse:
+        await _require_campus_user(request, "campus_console")
         dlv_row = store.get_webhook_delivery(delivery_id)
         if not dlv_row:
             return RedirectResponse(url="/console?msg=Delivery+not+found", status_code=303)
@@ -405,41 +665,48 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
         )
 
     @app.post("/console/score")
-    def console_score(
+    async def console_score(
+        request: Request,
         student_id: str = Form(...),
         assessment_id: str = Form(...),
         score: float = Form(...),
     ) -> RedirectResponse:
+        await _require_campus_user(request, "campus_console")
         ev = store.record_score(student_id, assessment_id, score)
         dlv = emit_webhook(store, ev)
         msg = f"Posted score {score} for {student_id} on {assessment_id} (webhook {dlv['status_code'] or dlv['detail']})."
         return RedirectResponse(url=f"/console?{urlencode({'msg': msg})}", status_code=303)
 
     @app.post("/console/submission")
-    def console_submission(
+    async def console_submission(
+        request: Request,
         student_id: str = Form(...),
         assessment_id: str = Form(...),
         submitted_at: str = Form(default=""),
     ) -> RedirectResponse:
+        await _require_campus_user(request, "campus_console")
         ev = store.record_submission(student_id, assessment_id, submitted_at.strip() or None)
         dlv = emit_webhook(store, ev)
         msg = f"Recorded submission for {student_id} on {assessment_id} (webhook {dlv['status_code'] or dlv['detail']})."
         return RedirectResponse(url=f"/console?{urlencode({'msg': msg})}", status_code=303)
 
     @app.post("/console/attendance")
-    def console_attendance(
+    async def console_attendance(
+        request: Request,
         student_id: str = Form(...),
         course_id: str = Form(...),
         session_id: str = Form(...),
         status: str = Form(...),
     ) -> RedirectResponse:
+        await _require_campus_user(request, "campus_console")
         ev = store.record_attendance(student_id, course_id, session_id, status)
         dlv = emit_webhook(store, ev)
         msg = f"Recorded attendance ({status}) for {student_id} in {course_id} (webhook {dlv['status_code'] or dlv['detail']})."
         return RedirectResponse(url=f"/console?{urlencode({'msg': msg})}", status_code=303)
 
     @app.post("/console/clock")
-    def console_clock_advance(request: Request) -> Any:
+    async def console_clock_advance(request: Request) -> Any:
+        await _require_campus_user(request, "campus_console")
         new_week, payloads = store.advance_week()
         deliveries = [emit_webhook(store, p) for p in payloads]
         if "application/json" in request.headers.get("accept", ""):
@@ -448,26 +715,30 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
         return RedirectResponse(url=f"/console?{urlencode({'msg': msg})}", status_code=303)
 
     @app.post("/console/reset")
-    def console_reset(request: Request) -> Any:
+    async def console_reset(request: Request) -> Any:
+        await _require_campus_user(request, "campus_console")
         store.reset_and_seed()
         if "application/json" in request.headers.get("accept", ""):
             return JSONResponse({"status": "reset", "current_week": store.get_current_week()})
         return RedirectResponse(url="/console?msg=Campus+seed+restored", status_code=303)
 
     @app.post("/console/api/score")
-    def console_api_score(payload: ScorePayload) -> dict[str, Any]:
+    async def console_api_score(request: Request, payload: ScorePayload) -> dict[str, Any]:
+        await _require_campus_user(request, "campus_console")
         ev = store.record_score(payload.student_id, payload.assessment_id, payload.score)
         dlv = emit_webhook(store, ev)
         return {"event": ev, "webhook": dlv}
 
     @app.post("/console/api/submission")
-    def console_api_submission(payload: SubmissionPayload) -> dict[str, Any]:
+    async def console_api_submission(request: Request, payload: SubmissionPayload) -> dict[str, Any]:
+        await _require_campus_user(request, "campus_console")
         ev = store.record_submission(payload.student_id, payload.assessment_id, payload.submitted_at)
         dlv = emit_webhook(store, ev)
         return {"event": ev, "webhook": dlv}
 
     @app.post("/console/api/attendance")
-    def console_api_attendance(payload: AttendancePayload) -> dict[str, Any]:
+    async def console_api_attendance(request: Request, payload: AttendancePayload) -> dict[str, Any]:
+        await _require_campus_user(request, "campus_console")
         ev = store.record_attendance(payload.student_id, payload.course_id, payload.session_id, payload.status)
         dlv = emit_webhook(store, ev)
         return {"event": ev, "webhook": dlv}

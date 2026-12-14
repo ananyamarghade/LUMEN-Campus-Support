@@ -5,11 +5,14 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from backend.app.engine.signals import SEMESTER_START
+from backend.app.env_config import get_demo_password
 from backend.app.wellbeing.engine import recompute_wellbeing_for_student
 from backend.app.wellbeing.models import (
+    AuthSession,
     CheckIn,
     ConsentRecord,
     FollowUp,
+    LoginAttempt,
     SupportRequest,
     SupportRequestEvent,
     WellbeingAccount,
@@ -19,9 +22,20 @@ from backend.app.wellbeing.models import (
 )
 from backend.app.wellbeing.security import encrypt_note, hash_password
 
+_SEED_PW_CACHE: dict[str, str] = {}
+
+
+def _get_seeded_hash() -> str:
+    pw = get_demo_password()
+    if pw not in _SEED_PW_CACHE:
+        _SEED_PW_CACHE[pw] = hash_password(pw)
+    return _SEED_PW_CACHE[pw]
+
 
 def clear_wellbeing_tables(wb_db: Session) -> None:
     for model in (
+        AuthSession,
+        LoginAttempt,
         WellbeingAuditLog,
         WellbeingEvidence,
         WellbeingFinding,
@@ -43,7 +57,7 @@ def seed_wellbeing_data(
 ) -> list[dict[str, Any]]:
     clear_wellbeing_tables(wb_db)
     now = ref_now or datetime.now(timezone.utc)
-    default_pw_hash = hash_password("lumen-demo-pass-2026")
+    default_pw_hash = _get_seeded_hash()
 
     student_defs = [
         ("stu_aanya", "Aanya Sharma", "aanya.sharma@campus.edu"),
@@ -92,9 +106,14 @@ def seed_wellbeing_data(
         )
 
     staff_defs = [
+        ("inst_kavita", "kavita.rao@campus.edu", "Dr. Kavita Rao", "instructor", "Database Systems"),
         ("staff_counselling", "counselling.desk@campus.edu", "Meenakshi Iyer", "services_staff", "Counselling"),
+        ("staff_affairs", "affairs.desk@campus.edu", "Raghavendra Menon", "desk_staff", "Student Affairs"),
         ("staff_hostel", "hostel.welfare@campus.edu", "Rajesh Nair", "services_staff", "Hostel Welfare"),
+        ("officer_lumen", "support.officer@campus.edu", "Deepak Malhotra", "support_officer", "Student Support"),
+        ("oncall_lumen", "oncall.duty@campus.edu", "Anjali Deshmukh", "on_call_responder", "On-Call"),
         ("staff_manager", "services.manager@campus.edu", "Dr. Sunita Verma", "services_manager", "Student Services"),
+        ("campus_admin_lumen", "campus.admin@campus.edu", "Ritu Sharma", "campus_admin", "Administration"),
         ("admin_lumen", "admin@campus.edu", "LUMEN Administrator", "admin", "Administration"),
     ]
     for uid, email, name, role, dept in staff_defs:

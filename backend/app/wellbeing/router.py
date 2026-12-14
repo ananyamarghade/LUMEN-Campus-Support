@@ -9,7 +9,7 @@ from backend.app.db import get_db
 from backend.app.wellbeing.config import load_helplines_config
 from backend.app.wellbeing.db import get_wellbeing_db
 from backend.app.wellbeing.models import SupportRequest, WellbeingAccount, WellbeingAuditLog, WellbeingFinding
-from backend.app.wellbeing.policy import record_audit, require_policy
+from backend.app.wellbeing.policy import authenticate_account, record_audit, require_policy
 from backend.app.wellbeing.retention import run_retention_cleanup
 from backend.app.wellbeing.security import verify_password
 from backend.app.wellbeing.service import (
@@ -103,11 +103,7 @@ class StaffStatusPayload(BaseModel):
 
 @wellbeing_router.post("/v1/wellbeing/auth/login")
 def wellbeing_login(payload: LoginPayload, wb_db: Session = Depends(get_wellbeing_db)) -> dict[str, Any]:
-    account = wb_db.query(WellbeingAccount).filter(WellbeingAccount.email == payload.email).first()
-    if not account or not verify_password(account.password_hash, payload.password):
-        raise HTTPException(status_code=401, detail="invalid_credentials")
-    record_audit(wb_db, actor=f"{account.role}:{account.id}", action="login_succeeded", target=account.email)
-    wb_db.commit()
+    account = authenticate_account(wb_db, payload.email, payload.password)
     return {
         "id": account.id,
         "name": account.name,

@@ -15,14 +15,37 @@ import type {
 } from "./types";
 
 const TOKEN_STORAGE_KEY = "lumen_student_token";
-const DEFAULT_TOKEN = "tok_stu_aanya";
+let cachedCsrfToken = "";
 
 export function getStudentToken(): string {
-  return window.localStorage.getItem(TOKEN_STORAGE_KEY) || DEFAULT_TOKEN;
+  return window.localStorage.getItem(TOKEN_STORAGE_KEY) || "";
 }
 
 export function setStudentToken(token: string): void {
+  if (!token) {
+    window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+    return;
+  }
   window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+}
+
+export function setCsrfToken(token: string): void {
+  cachedCsrfToken = token;
+}
+
+function readCookie(name: string): string {
+  const prefix = `${name}=`;
+  for (const part of document.cookie.split(";")) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      return decodeURIComponent(trimmed.slice(prefix.length));
+    }
+  }
+  return "";
+}
+
+function getCsrfToken(): string {
+  return cachedCsrfToken || readCookie("lumen_csrf");
 }
 
 async function requestJson<T>(path: string, init?: RequestInit, useAuth = true): Promise<T> {
@@ -30,10 +53,20 @@ async function requestJson<T>(path: string, init?: RequestInit, useAuth = true):
   if (!headers.has("Content-Type") && init?.body) {
     headers.set("Content-Type", "application/json");
   }
-  if (useAuth) {
-    headers.set("Authorization", `Bearer ${getStudentToken()}`);
+  const method = (init?.method || "GET").toUpperCase();
+  if (method !== "GET" && method !== "HEAD") {
+    const csrf = getCsrfToken();
+    if (csrf) {
+      headers.set("X-CSRF-Token", csrf);
+    }
   }
-  const resp = await fetch(path, { ...init, headers });
+  if (useAuth) {
+    const tok = getStudentToken();
+    if (tok) {
+      headers.set("Authorization", `Bearer ${tok}`);
+    }
+  }
+  const resp = await fetch(path, { ...init, headers, credentials: "include" });
   if (!resp.ok) {
     const text = await resp.text();
     throw new Error(text || `HTTP ${resp.status}`);
@@ -42,6 +75,38 @@ async function requestJson<T>(path: string, init?: RequestInit, useAuth = true):
 }
 
 export const api = {
+  getSession: () =>
+    requestJson<{
+      authenticated: boolean;
+      role: string;
+      student: { id: string; name: string; email: string };
+      csrf_token: string;
+      expires_at: string | null;
+    }>("/v1/auth/session"),
+  login: async (email: string, password: string) => {
+    const res = await requestJson<{
+      authenticated: boolean;
+      role: string;
+      student: { id: string; name: string; email: string };
+      csrf_token: string;
+      expires_at: string;
+    }>(
+      "/v1/auth/login",
+      {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      },
+      false
+    );
+    setCsrfToken(res.csrf_token || "");
+    setStudentToken("");
+    return res;
+  },
+  logout: async () => {
+    await requestJson("/v1/auth/logout", { method: "POST" }, false).catch(() => null);
+    setCsrfToken("");
+    setStudentToken("");
+  },
   getHome: () => requestJson<HomePayload>("/v1/home"),
   getAcademicHealth: () => requestJson<AcademicHealthPayload>("/v1/academic-health"),
   getActionPlan: () => requestJson<ActionPlanPayload>("/v1/action-plan"),
@@ -109,7 +174,7 @@ export const api = {
       false
     ),
   switchPersona: (studentId: string) =>
-    requestJson<{ student: { id: string; name: string }; token: string }>(
+    requestJson<{ student: { id: string; name: string }; token: string; csrf_token?: string }>(
       "/v1/demo/persona",
       { method: "POST", body: JSON.stringify({ student_id: studentId }) },
       false

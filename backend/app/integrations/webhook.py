@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from backend.app.env_config import get_webhook_secret
 from backend.app.integrations.mapper import normalize_timestamp
 from backend.app.integrations.sync_service import ingest_events
 from backend.app.models import IntegrationSource, WebhookReceipt
@@ -23,10 +24,6 @@ EVENT_SCOPE_REQUIREMENT = {
     "request_followup": "support_requests:read",
     "support_request_changed": "support_requests:read",
 }
-
-
-def get_webhook_secret() -> str:
-    return os.environ.get("LUMEN_WEBHOOK_SECRET", "lumen-campus-webhook-secret-2026")
 
 
 def verify_webhook_signature(

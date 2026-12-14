@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { BrowserRouter, Route, Routes } from "react-router-dom";
-import { getStudentToken } from "./api";
+import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
+import { api, getStudentToken, setCsrfToken } from "./api";
 import { ErrorStateCard } from "./components/ErrorStateCard";
 import { Layout } from "./components/Layout";
 import { PresenterConsole } from "./components/PresenterConsole";
+import { PageSkeleton } from "./components/Skeletons";
+import { StudentLogin } from "./components/StudentLogin";
 import { AcademicHealthPage } from "./pages/AcademicHealthPage";
 import { ActionPlanPage } from "./pages/ActionPlanPage";
 import { HomePage } from "./pages/HomePage";
@@ -15,7 +17,9 @@ import { SupportNowPage } from "./pages/SupportNowPage";
 import type { StudentProfile } from "./types";
 
 function StudentShell() {
+  const location = useLocation();
   const [student, setStudent] = useState<StudentProfile | null>(null);
+  const [authStatus, setAuthStatus] = useState<"checking" | "authenticated" | "unauthenticated">("checking");
   const [activeToken, setActiveToken] = useState(() => getStudentToken());
   const [refreshSignal, setRefreshSignal] = useState(0);
   const [liveNotice, setLiveNotice] = useState("");
@@ -25,6 +29,31 @@ function StudentShell() {
   const bumpRefresh = useCallback(() => {
     setRefreshSignal((n) => n + 1);
   }, []);
+
+  const checkSession = useCallback(async () => {
+    try {
+      const sess = await api.getSession();
+      setStudent(sess.student);
+      if (sess.csrf_token) {
+        setCsrfToken(sess.csrf_token);
+      }
+      setAuthStatus("authenticated");
+    } catch {
+      setStudent(null);
+      setAuthStatus("unauthenticated");
+    }
+  }, []);
+
+  useEffect(() => {
+    checkSession();
+  }, [checkSession, activeToken]);
+
+  const handleLogout = async () => {
+    await api.logout();
+    setStudent(null);
+    setActiveToken("");
+    setAuthStatus("unauthenticated");
+  };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -38,7 +67,11 @@ function StudentShell() {
   }, []);
 
   useEffect(() => {
-    const es = new EventSource(`/v1/stream?token=${encodeURIComponent(activeToken)}`);
+    if (authStatus !== "authenticated") return;
+    const streamUrl = activeToken
+      ? `/v1/stream?token=${encodeURIComponent(activeToken)}`
+      : "/v1/stream";
+    const es = new EventSource(streamUrl, { withCredentials: true });
 
     es.addEventListener("finding_updated", () => {
       setLiveNotice("Updated signals received from your connected source.");
@@ -77,7 +110,7 @@ function StudentShell() {
     return () => {
       es.close();
     };
-  }, [activeToken, bumpRefresh]);
+  }, [authStatus, activeToken, bumpRefresh]);
 
   useEffect(() => {
     if (!liveNotice) return;
@@ -85,9 +118,47 @@ function StudentShell() {
     return () => window.clearTimeout(timer);
   }, [liveNotice]);
 
+  if (authStatus === "checking") {
+    return (
+      <div className="max-w-3xl mx-auto p-8">
+        <PageSkeleton />
+      </div>
+    );
+  }
+
+  if (authStatus === "unauthenticated") {
+    if (location.pathname === "/support-now") {
+      return (
+        <main className="max-w-3xl mx-auto p-6">
+          <SupportNowPage />
+        </main>
+      );
+    }
+    return (
+      <>
+        <StudentLogin
+          onLoggedIn={(stu) => {
+            setStudent(stu);
+            setAuthStatus("authenticated");
+            bumpRefresh();
+          }}
+        />
+        <PresenterConsole
+          open={presenterOpen}
+          onClose={() => setPresenterOpen(false)}
+          onPersonaChanged={() => {
+            setActiveToken(getStudentToken());
+            setAuthStatus("authenticated");
+            bumpRefresh();
+          }}
+        />
+      </>
+    );
+  }
+
   return (
     <>
-      <Layout student={student} liveNotice={liveNotice}>
+      <Layout student={student} liveNotice={liveNotice} onLogout={handleLogout}>
         <Routes>
           <Route
             path="/"

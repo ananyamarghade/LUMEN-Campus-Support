@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Home,
   Link2,
+  LogOut,
   Shield,
   TrendingUp,
   User,
@@ -16,6 +17,7 @@ import { SafetyLink } from "./SafetyLink";
 interface LayoutProps {
   student: StudentProfile | null;
   liveNotice: string;
+  onLogout?: () => void;
   children: ReactNode;
 }
 
@@ -26,7 +28,7 @@ const NAV_ITEMS = [
   { to: "/progress", label: "My Progress", icon: TrendingUp },
 ];
 
-export function Layout({ student, liveNotice, children }: LayoutProps) {
+export function Layout({ student, liveNotice, onLogout, children }: LayoutProps) {
   const [accountOpen, setAccountOpen] = useState(false);
   const navigate = useNavigate();
 
@@ -121,6 +123,19 @@ export function Layout({ student, liveNotice, children }: LayoutProps) {
                 <Shield className="w-4 h-4 text-lumenGreen" aria-hidden="true" />
                 <span>Privacy Centre</span>
               </button>
+              {onLogout && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAccountOpen(false);
+                    onLogout();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-xs font-medium text-ink hover:bg-paper border-t border-line mt-1 pt-2"
+                >
+                  <LogOut className="w-4 h-4 text-[#4A606D]" aria-hidden="true" />
+                  <span>Sign out</span>
+                </button>
+              )}
             </div>
           )}
         </div>

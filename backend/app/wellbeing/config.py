@@ -34,3 +34,9 @@ def load_helplines_config(path: Path | None = None) -> dict[str, Any]:
 def load_campus_directory_config() -> list[dict[str, Any]]:
     with (CONFIG_DIR / "campus_directory.yaml").open("r", encoding="utf-8") as fh:
         return yaml.safe_load(fh)["desks"]
+
+
+@lru_cache(maxsize=1)
+def load_policy_matrix_config() -> dict[str, Any]:
+    with (CONFIG_DIR / "policy_matrix.yaml").open("r", encoding="utf-8") as fh:
+        return yaml.safe_load(fh)

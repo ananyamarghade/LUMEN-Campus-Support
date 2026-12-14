@@ -104,7 +104,11 @@
         <a href="/desk?role=counsellor">Counsellor View</a>
         <a href="/desk?role=manager">Manager View</a>
         <a href="/desk/insights">Manager Insights</a>
-        <a href="/console">Instructor & Admin Console</a>
+        <a href="/console">Instructor &amp; Admin Console</a>
+        <form method="post" action="/logout" style="margin:0;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+          <button type="submit" class="secondary">Sign out</button>
+        </form>
       </div>
     </header>
 
@@ -141,11 +145,13 @@
             </td>
             <td>
               <form method="post" action="/desk/assign" style="margin-bottom:6px;display:flex;gap:4px;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
                 <input type="hidden" name="request_id" value="{{ req.id }}" />
                 <input type="text" name="assignee" value="Meenakshi Iyer" />
                 <button type="submit">Assign</button>
               </form>
               <form method="post" action="/desk/status" style="margin-bottom:6px;display:flex;gap:4px;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
                 <input type="hidden" name="request_id" value="{{ req.id }}" />
                 <select name="status">
                   <option value="in_progress">in_progress</option>
@@ -154,11 +160,13 @@
                 <button type="submit">Change status</button>
               </form>
               <form method="post" action="/desk/followup" style="margin-bottom:6px;display:flex;gap:4px;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
                 <input type="hidden" name="request_id" value="{{ req.id }}" />
                 <input type="hidden" name="detail" value="Counsellor reviewed follow-up" />
                 <button type="submit" class="secondary">Handle follow-up</button>
               </form>
               <form method="post" action="/desk/redirect" style="display:flex;gap:4px;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
                 <input type="hidden" name="request_id" value="{{ req.id }}" />
                 <select name="department">
                   {% for dept in departments %}
@@ -180,10 +188,12 @@
         <div style="display:flex;gap:8px;">
           {% if webhook_paused %}
           <form method="post" action="/console/deliveries/resume" style="margin:0;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
             <button type="submit">Resume Delivery</button>
           </form>
           {% else %}
           <form method="post" action="/console/deliveries/pause" style="margin:0;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
             <button type="submit" class="secondary">Pause Delivery</button>
           </form>
           {% endif %}
@@ -209,6 +219,7 @@
               <td>{{ d.created_at }}</td>
               <td>
                 <form method="post" action="/console/deliveries/{{ d.id }}/retry" style="margin:0;">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
                   <button type="submit" class="secondary">Retry</button>
                 </form>
               </td>

@@ -1,0 +1,248 @@
+auth:
+  session_ttl_hours: 8
+  max_login_failures: 5
+  lockout_minutes: 15
+  cookie_name_lumen: "lumen_session"
+  cookie_name_campus: "campus_session"
+  csrf_header: "X-CSRF-Token"
+
+roles:
+  - student
+  - instructor
+  - desk_staff
+  - services_staff
+  - support_officer
+  - on_call_responder
+  - services_manager
+  - campus_admin
+  - admin
+
+campus_landings:
+  instructor: "/console"
+  desk_staff: "/desk"
+  services_staff: "/desk"
+  support_officer: "/officer"
+  on_call_responder: "/oncall"
+  services_manager: "/desk/insights"
+  campus_admin: "/admin"
+  admin: "/admin"
+
+endpoints:
+  student_home:
+    method: "GET"
+    path: "/v1/home"
+    roles: ["student"]
+  student_academic_health:
+    method: "GET"
+    path: "/v1/academic-health"
+    roles: ["student"]
+  student_action_plan:
+    method: "GET"
+    path: "/v1/action-plan"
+    roles: ["student"]
+  student_progress:
+    method: "GET"
+    path: "/v1/progress"
+    roles: ["student"]
+  student_finding_detail:
+    method: "GET"
+    path: "/v1/findings/{finding_id}"
+    roles: ["student"]
+  student_finding_answer:
+    method: "POST"
+    path: "/v1/findings/{finding_id}/answers"
+    roles: ["student"]
+  student_finding_runway:
+    method: "GET"
+    path: "/v1/findings/{finding_id}/runway"
+    roles: ["student"]
+  student_action_patch:
+    method: "PATCH"
+    path: "/v1/actions/{action_id}"
+    roles: ["student"]
+  student_integrations_list:
+    method: "GET"
+    path: "/v1/integrations"
+    roles: ["student"]
+  student_integrations_authorize:
+    method: "POST"
+    path: "/v1/integrations/{provider}/authorize"
+    roles: ["student"]
+  student_integrations_sync:
+    method: "POST"
+    path: "/v1/integrations/{integration_id}/sync"
+    roles: ["student"]
+  student_integrations_runs:
+    method: "GET"
+    path: "/v1/integrations/{integration_id}/runs"
+    roles: ["student"]
+  student_integrations_dead_letters:
+    method: "GET"
+    path: "/v1/integrations/{integration_id}/dead-letters"
+    roles: ["student"]
+  student_integrations_dead_letters_replay:
+    method: "POST"
+    path: "/v1/integrations/{integration_id}/dead-letters/replay"
+    roles: ["student"]
+  student_integrations_delete:
+    method: "DELETE"
+    path: "/v1/integrations/{integration_id}"
+    roles: ["student"]
+  student_capsules_preview:
+    method: "POST"
+    path: "/v1/capsules/preview"
+    roles: ["student"]
+  student_capsules_create:
+    method: "POST"
+    path: "/v1/capsules"
+    roles: ["student"]
+  student_capsules_list:
+    method: "GET"
+    path: "/v1/capsules"
+    roles: ["student"]
+  student_capsules_delete:
+    method: "DELETE"
+    path: "/v1/capsules/{capsule_id}"
+    roles: ["student"]
+  student_capsules_access_log:
+    method: "GET"
+    path: "/v1/capsules/{capsule_id}/access-log"
+    roles: ["student"]
+  wellbeing_home:
+    method: "GET"
+    path: "/v1/wellbeing/home"
+    roles: ["student"]
+  wellbeing_checkin_form:
+    method: "GET"
+    path: "/v1/wellbeing/checkins/form"
+    roles: ["student"]
+  wellbeing_checkin_submit:
+    method: "POST"
+    path: "/v1/wellbeing/checkins"
+    roles: ["student"]
+  wellbeing_checkin_history:
+    method: "GET"
+    path: "/v1/wellbeing/checkins"
+    roles: ["student"]
+  wellbeing_finding_answer:
+    method: "POST"
+    path: "/v1/wellbeing/findings/{finding_id}/answers"
+    roles: ["student"]
+  wellbeing_requests_list:
+    method: "GET"
+    path: "/v1/wellbeing/requests"
+    roles: ["student"]
+  wellbeing_requests_create:
+    method: "POST"
+    path: "/v1/wellbeing/requests"
+    roles: ["student"]
+  wellbeing_request_followup:
+    method: "POST"
+    path: "/v1/wellbeing/requests/{request_id}/followup"
+    roles: ["student"]
+  wellbeing_request_capsule_attach:
+    method: "POST"
+    path: "/v1/wellbeing/requests/{request_id}/capsule"
+    roles: ["student"]
+  wellbeing_request_capsule_detach:
+    method: "DELETE"
+    path: "/v1/wellbeing/requests/{request_id}/capsule"
+    roles: ["student"]
+  wellbeing_directory:
+    method: "GET"
+    path: "/v1/wellbeing/directory"
+    roles: ["student", "desk_staff", "services_staff", "support_officer", "services_manager", "campus_admin", "admin"]
+  wellbeing_helplines:
+    method: "GET"
+    path: "/v1/wellbeing/helplines"
+    roles: ["student", "instructor", "desk_staff", "services_staff", "support_officer", "on_call_responder", "services_manager", "campus_admin", "admin"]
+  wellbeing_privacy_view:
+    method: "GET"
+    path: "/v1/wellbeing/privacy"
+    roles: ["student"]
+  wellbeing_privacy_consents:
+    method: "PATCH"
+    path: "/v1/wellbeing/privacy/consents"
+    roles: ["student"]
+  wellbeing_consents_list:
+    method: "GET"
+    path: "/v1/wellbeing/consents"
+    roles: ["student"]
+  wellbeing_consent_grant:
+    method: "POST"
+    path: "/v1/wellbeing/consents/{scope}/grant"
+    roles: ["student"]
+  wellbeing_consent_revoke:
+    method: "POST"
+    path: "/v1/wellbeing/consents/{scope}/revoke"
+    roles: ["student"]
+  wellbeing_privacy_settings:
+    method: "PATCH"
+    path: "/v1/wellbeing/privacy/settings"
+    roles: ["student"]
+  wellbeing_privacy_export:
+    method: "GET"
+    path: "/v1/wellbeing/privacy/export"
+    roles: ["student"]
+  wellbeing_privacy_delete:
+    method: "DELETE"
+    path: "/v1/wellbeing/privacy/data"
+    roles: ["student"]
+  staff_requests_list:
+    method: "GET"
+    path: "/v1/staff/requests"
+    roles: ["desk_staff", "services_staff", "services_manager"]
+  staff_request_assign:
+    method: "POST"
+    path: "/v1/staff/requests/{request_id}/assign"
+    roles: ["desk_staff", "services_staff", "services_manager"]
+  staff_request_status:
+    method: "POST"
+    path: "/v1/staff/requests/{request_id}/status"
+    roles: ["desk_staff", "services_staff", "services_manager"]
+  staff_request_respond:
+    method: "POST"
+    path: "/v1/staff/requests/{request_id}/respond"
+    roles: ["desk_staff", "services_staff", "services_manager"]
+  staff_request_redirect:
+    method: "POST"
+    path: "/v1/staff/requests/{request_id}/redirect"
+    roles: ["desk_staff", "services_staff", "services_manager"]
+  staff_request_resolve:
+    method: "POST"
+    path: "/v1/staff/requests/{request_id}/resolve"
+    roles: ["desk_staff", "services_staff", "services_manager"]
+  staff_request_capsule_read:
+    method: "GET"
+    path: "/v1/staff/requests/{request_id}/capsule"
+    roles: ["desk_staff", "services_staff", "services_manager"]
+  staff_desk_metrics:
+    method: "GET"
+    path: "/v1/staff/desk-metrics"
+    roles: ["services_manager", "campus_admin", "admin"]
+  staff_manager_insights:
+    method: "GET"
+    path: "/v1/staff/manager-insights"
+    roles: ["services_manager", "campus_admin", "admin"]
+  admin_retention_run:
+    method: "POST"
+    path: "/v1/admin/retention/run"
+    roles: ["campus_admin", "admin"]
+  admin_audit_log:
+    method: "GET"
+    path: "/v1/admin/audit-log"
+    roles: ["services_manager", "campus_admin", "admin"]
+
+campus_routes:
+  campus_console:
+    roles: ["instructor", "campus_admin", "admin"]
+  campus_desk:
+    roles: ["desk_staff", "services_staff", "services_manager"]
+  campus_officer:
+    roles: ["support_officer"]
+  campus_oncall:
+    roles: ["on_call_responder"]
+  campus_insights:
+    roles: ["services_manager", "campus_admin", "admin"]
+  campus_admin_panel:
+    roles: ["campus_admin", "admin"]

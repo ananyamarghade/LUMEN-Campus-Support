@@ -8,13 +8,21 @@ from typing import Any
 from urllib.parse import urlencode
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from backend.app.config_loader import list_all_mappings, load_engine_config, load_mapping_config, load_questions_config
 from backend.app.db import get_db, init_db
+from backend.app.env_config import (
+    get_campus_lms_url,
+    get_cors_origins,
+    get_frontend_url,
+    get_session_ttl_hours,
+    is_cookie_secure,
+)
 from backend.app.engine.capsule import build_capsule_snapshot, create_context_capsule, read_shared_capsule
 from backend.app.engine.pipeline import recompute_student_pipeline
 from backend.app.engine.recommendations import compute_current_deviation
@@ -56,31 +64,99 @@ from backend.app.serializers import (
     serialize_integration,
 )
 from backend.app.sse import broker
-from backend.app.wellbeing.db import WellbeingSessionLocal, init_wellbeing_db
+from backend.app.wellbeing.config import load_policy_matrix_config
+from backend.app.wellbeing.db import WellbeingSessionLocal, get_wellbeing_db, init_wellbeing_db
+from backend.app.wellbeing.models import WellbeingAccount
+from backend.app.wellbeing.policy import (
+    authenticate_account,
+    create_auth_session,
+    resolve_cookie_session,
+    revoke_auth_session,
+)
 from backend.app.wellbeing.router import wellbeing_router
 from backend.app.wellbeing.seed import seed_wellbeing_data
 
 
-def get_campus_lms_url() -> str:
-    return os.environ.get("CAMPUS_LMS_URL", "http://127.0.0.1:8002").rstrip("/")
+class StudentLoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+def _set_student_cookies(response: Response, session_id: str, csrf_token: str) -> None:
+    max_age = get_session_ttl_hours() * 3600
+    secure = is_cookie_secure()
+    cfg = load_policy_matrix_config()
+    cookie_name = str((cfg.get("auth") or {}).get("cookie_name_lumen", "lumen_session"))
+    response.set_cookie(
+        key=cookie_name,
+        value=session_id,
+        httponly=True,
+        samesite="lax",
+        secure=secure,
+        max_age=max_age,
+        path="/",
+    )
+    response.set_cookie(
+        key="lumen_csrf",
+        value=csrf_token,
+        httponly=False,
+        samesite="lax",
+        secure=secure,
+        max_age=max_age,
+        path="/",
+    )
+
+
+def _clear_student_cookies(response: Response) -> None:
+    cfg = load_policy_matrix_config()
+    cookie_name = str((cfg.get("auth") or {}).get("cookie_name_lumen", "lumen_session"))
+    response.delete_cookie(key=cookie_name, path="/")
+    response.delete_cookie(key="lumen_csrf", path="/")
 
 
 def require_student(
+    request: Request,
     authorization: str | None = Header(default=None),
     token: str | None = Query(default=None),
     db: Session = Depends(get_db),
+    wb_db: Session = Depends(get_wellbeing_db),
 ) -> Student:
-    raw_token: str | None = None
+    cfg = load_policy_matrix_config()
+    cookie_name = str((cfg.get("auth") or {}).get("cookie_name_lumen", "lumen_session"))
+    csrf_header_name = str((cfg.get("auth") or {}).get("csrf_header", "X-CSRF-Token"))
+
     if authorization and authorization.lower().startswith("bearer "):
         raw_token = authorization.split(" ", 1)[1].strip()
-    elif token:
+        acc = wb_db.query(WellbeingAccount).filter(WellbeingAccount.active_token == raw_token).first()
+        if acc and acc.role != "student":
+            raise HTTPException(status_code=403, detail=f"role_not_authorized:{acc.role}")
+        student = db.query(Student).filter(Student.active_token == raw_token).first()
+        if not student:
+            raise HTTPException(status_code=401, detail="invalid_student_token")
+        return student
+
+    sess_cookie = request.cookies.get(cookie_name)
+    if sess_cookie:
+        csrf_val = request.headers.get(csrf_header_name)
+        acc, _ = resolve_cookie_session(wb_db, sess_cookie, request.method, csrf_val, enforce_csrf=True)
+        if acc.role != "student":
+            raise HTTPException(status_code=403, detail=f"role_not_authorized:{acc.role}")
+        student = db.query(Student).filter(Student.id == acc.id).first()
+        if not student:
+            raise HTTPException(status_code=401, detail="student_record_missing")
+        return student
+
+    if token:
         raw_token = token.strip()
-    if not raw_token:
-        raise HTTPException(status_code=401, detail="missing_student_token")
-    student = db.query(Student).filter(Student.active_token == raw_token).first()
-    if not student:
-        raise HTTPException(status_code=401, detail="invalid_student_token")
-    return student
+        acc = wb_db.query(WellbeingAccount).filter(WellbeingAccount.active_token == raw_token).first()
+        if acc and acc.role != "student":
+            raise HTTPException(status_code=403, detail=f"role_not_authorized:{acc.role}")
+        student = db.query(Student).filter(Student.active_token == raw_token).first()
+        if not student:
+            raise HTTPException(status_code=401, detail="invalid_student_token")
+        return student
+
+    raise HTTPException(status_code=401, detail="missing_student_authentication")
 
 
 def create_app() -> FastAPI:
@@ -93,7 +169,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="LUMEN Student Academic Support API", version="1.0.0", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=get_cors_origins(),
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -103,6 +179,84 @@ def create_app() -> FastAPI:
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.post("/v1/auth/login")
+    def student_login(
+        payload: StudentLoginRequest,
+        response: Response,
+        db: Session = Depends(get_db),
+        wb_db: Session = Depends(get_wellbeing_db),
+    ) -> dict[str, Any]:
+        acc = authenticate_account(wb_db, payload.email, payload.password, allowed_roles={"student"})
+        sess = create_auth_session(wb_db, acc)
+        _set_student_cookies(response, sess.id, sess.csrf_token)
+        student = db.query(Student).filter(Student.id == acc.id).first()
+        return {
+            "authenticated": True,
+            "role": acc.role,
+            "student": {
+                "id": acc.id,
+                "name": student.name if student else acc.name,
+                "email": acc.email,
+            },
+            "csrf_token": sess.csrf_token,
+            "expires_at": sess.expires_at.isoformat(),
+        }
+
+    @app.post("/v1/auth/logout")
+    def student_logout(
+        request: Request,
+        response: Response,
+        wb_db: Session = Depends(get_wellbeing_db),
+    ) -> dict[str, bool]:
+        cfg = load_policy_matrix_config()
+        cookie_name = str((cfg.get("auth") or {}).get("cookie_name_lumen", "lumen_session"))
+        sess_cookie = request.cookies.get(cookie_name)
+        if sess_cookie:
+            csrf_val = request.headers.get(str((cfg.get("auth") or {}).get("csrf_header", "X-CSRF-Token")))
+            resolve_cookie_session(wb_db, sess_cookie, request.method, csrf_val, enforce_csrf=True)
+            revoke_auth_session(wb_db, sess_cookie)
+        _clear_student_cookies(response)
+        return {"logged_out": True}
+
+    @app.get("/v1/auth/session")
+    def student_session_status(
+        request: Request,
+        authorization: str | None = Header(default=None),
+        db: Session = Depends(get_db),
+        wb_db: Session = Depends(get_wellbeing_db),
+    ) -> dict[str, Any]:
+        cfg = load_policy_matrix_config()
+        cookie_name = str((cfg.get("auth") or {}).get("cookie_name_lumen", "lumen_session"))
+        sess_cookie = request.cookies.get(cookie_name)
+        if sess_cookie:
+            acc, sess = resolve_cookie_session(wb_db, sess_cookie, "GET", None, enforce_csrf=False)
+            if acc.role != "student":
+                raise HTTPException(status_code=403, detail="role_not_permitted_for_portal")
+            student = db.query(Student).filter(Student.id == acc.id).first()
+            return {
+                "authenticated": True,
+                "role": acc.role,
+                "student": {"id": acc.id, "name": student.name if student else acc.name, "email": acc.email},
+                "csrf_token": sess.csrf_token,
+                "expires_at": sess.expires_at.isoformat(),
+            }
+        if authorization and authorization.lower().startswith("bearer "):
+            raw_token = authorization.split(" ", 1)[1].strip()
+            acc = wb_db.query(WellbeingAccount).filter(WellbeingAccount.active_token == raw_token).first()
+            if acc and acc.role != "student":
+                raise HTTPException(status_code=403, detail="role_not_permitted_for_portal")
+            student = db.query(Student).filter(Student.active_token == raw_token).first()
+            if not student:
+                raise HTTPException(status_code=401, detail="invalid_student_token")
+            return {
+                "authenticated": True,
+                "role": "student",
+                "student": {"id": student.id, "name": student.name, "email": student.email},
+                "csrf_token": "",
+                "expires_at": None,
+            }
+        raise HTTPException(status_code=401, detail="not_authenticated")
 
     @app.get("/v1/home")
     def get_home(student: Student = Depends(require_student), db: Session = Depends(get_db)) -> dict[str, Any]:
@@ -269,7 +423,7 @@ def create_app() -> FastAPI:
         if provider in ("campus_lms", "support_desk"):
             default_scopes = ["support_requests:read"] if provider == "support_desk" else payload.scopes
             if not payload.code and not payload.access_token:
-                redirect_uri = payload.base_url or "http://127.0.0.1:5173/integrations"
+                redirect_uri = payload.base_url or f"{get_frontend_url()}/integrations"
                 params = urlencode(
                     {
                         "redirect_uri": redirect_uri,
@@ -656,13 +810,25 @@ def create_app() -> FastAPI:
         return {"personas": items, "campus_lms_console": f"{get_campus_lms_url()}/console"}
 
     @app.post("/v1/demo/persona")
-    def switch_demo_persona(payload: DemoPersonaRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
+    def switch_demo_persona(
+        payload: DemoPersonaRequest,
+        response: Response,
+        db: Session = Depends(get_db),
+        wb_db: Session = Depends(get_wellbeing_db),
+    ) -> dict[str, Any]:
         student = db.query(Student).filter(Student.id == payload.student_id).first()
         if not student:
             raise HTTPException(status_code=404, detail="persona_not_found")
+        csrf_token = ""
+        acc = wb_db.query(WellbeingAccount).filter(WellbeingAccount.id == student.id).first()
+        if acc:
+            sess = create_auth_session(wb_db, acc)
+            _set_student_cookies(response, sess.id, sess.csrf_token)
+            csrf_token = sess.csrf_token
         return {
             "student": {"id": student.id, "name": student.name, "email": student.email},
             "token": student.active_token,
+            "csrf_token": csrf_token,
         }
 
     @app.post("/v1/demo/advance")
@@ -670,7 +836,7 @@ def create_app() -> FastAPI:
         with httpx.Client(timeout=10.0) as client:
             resp = client.post(
                 f"{get_campus_lms_url()}/console/clock",
-                headers={"Accept": "application/json"},
+                headers={"Accept": "application/json", "Authorization": "Bearer tok_admin_lumen"},
             )
             resp.raise_for_status()
             clock_data = resp.json()
@@ -690,7 +856,7 @@ def create_app() -> FastAPI:
         with httpx.Client(timeout=10.0) as client:
             resp = client.post(
                 f"{get_campus_lms_url()}/console/reset",
-                headers={"Accept": "application/json"},
+                headers={"Accept": "application/json", "Authorization": "Bearer tok_admin_lumen"},
             )
             resp.raise_for_status()
         seeded = seed_through_campus_lms(db, campus_url=get_campus_lms_url())
