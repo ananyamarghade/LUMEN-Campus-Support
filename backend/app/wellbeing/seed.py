@@ -13,8 +13,10 @@ from backend.app.wellbeing.models import (
     ConsentRecord,
     FollowUp,
     LoginAttempt,
+    OfficerReview,
     SupportRequest,
     SupportRequestEvent,
+    UrgentRequest,
     WellbeingAccount,
     WellbeingAuditLog,
     WellbeingEvidence,
@@ -36,6 +38,8 @@ def clear_wellbeing_tables(wb_db: Session) -> None:
     for model in (
         AuthSession,
         LoginAttempt,
+        OfficerReview,
+        UrgentRequest,
         WellbeingAuditLog,
         WellbeingEvidence,
         WellbeingFinding,
@@ -233,10 +237,10 @@ def seed_wellbeing_data(
     )
     add_checkins_series(
         "stu_rahul",
-        [2, 2, 3, 3, 3, 3, 3, 3],
-        [2, 2, 2, 3, 3, 3, 3, 3],
+        [2, 2, 3, 2, 2, 3, 2, 2],
+        [2, 2, 2, 3, 2, 2, 2, 2],
         [4, 4, 4, 4, 4, 4, 4, 4],
-        [4, 4, 4, 4, 3, 3, 3, 3],
+        [4, 4, 4, 4, 4, 3, 4, 4],
     )
 
     priya_req_created = now - timedelta(days=9)

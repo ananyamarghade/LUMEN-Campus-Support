@@ -203,6 +203,21 @@ def ingest_events(
         },
     )
 
+    existing_keys = {
+        k
+        for (k,) in db.query(CanonicalEvent.idempotency_key)
+        .filter(CanonicalEvent.student_id == integration.student_id)
+        .all()
+    }
+    course_cache = {
+        c.course_id: c
+        for c in db.query(Course).filter(Course.student_id == integration.student_id).all()
+    }
+    assess_cache = {
+        a.assessment_id: a
+        for a in db.query(Assessment).filter(Assessment.student_id == integration.student_id).all()
+    }
+
     for event_type, payload in events:
         ok, reason = validate_canonical_event(event_type, payload)
         if not ok:
@@ -221,10 +236,10 @@ def ingest_events(
             continue
 
         idem_key = build_idempotency_key(integration.provider, integration.student_id, event_type, payload)
-        exists = db.query(CanonicalEvent.id).filter(CanonicalEvent.idempotency_key == idem_key).first()
-        if exists:
+        if idem_key in existing_keys:
             run.duplicate_count += 1
             continue
+        existing_keys.add(idem_key)
 
         occurred = event_occurred_at(event_type, payload)
         db.add(
@@ -239,7 +254,53 @@ def ingest_events(
                 payload_json=json.dumps(payload),
             )
         )
-        upsert_projection(db, integration.student_id, integration.id, event_type, payload)
+        if event_type == "course_enrolled":
+            cid = str(payload["course_id"])
+            existing = course_cache.get(cid)
+            if existing:
+                existing.code = str(payload.get("course_code") or cid)
+                existing.name = str(payload["course_name"])
+                existing.instructor = str(payload.get("instructor") or "Course Instructor")
+                existing.enrolled_at = str(payload.get("enrolled_at") or "")
+            else:
+                obj = Course(
+                    student_id=integration.student_id,
+                    integration_id=integration.id,
+                    course_id=cid,
+                    code=str(payload.get("course_code") or cid),
+                    name=str(payload["course_name"]),
+                    instructor=str(payload.get("instructor") or "Course Instructor"),
+                    enrolled_at=str(payload.get("enrolled_at") or ""),
+                )
+                db.add(obj)
+                course_cache[cid] = obj
+        elif event_type == "assessment_published":
+            aid = str(payload["assessment_id"])
+            existing = assess_cache.get(aid)
+            tags = payload.get("topic_tags") or []
+            if existing:
+                existing.course_id = str(payload["course_id"])
+                existing.title = str(payload["title"])
+                existing.weight_pct = float(payload["weight_pct"])
+                existing.max_score = float(payload["max_score"])
+                existing.published_at = str(payload.get("published_at") or "")
+                existing.due_at = str(payload["due_at"])
+                existing.topic_tags_json = json.dumps(tags)
+            else:
+                obj = Assessment(
+                    student_id=integration.student_id,
+                    integration_id=integration.id,
+                    assessment_id=aid,
+                    course_id=str(payload["course_id"]),
+                    title=str(payload["title"]),
+                    weight_pct=float(payload["weight_pct"]),
+                    max_score=float(payload["max_score"]),
+                    published_at=str(payload.get("published_at") or ""),
+                    due_at=str(payload["due_at"]),
+                    topic_tags_json=json.dumps(tags),
+                )
+                db.add(obj)
+                assess_cache[aid] = obj
         if event_type == "support_request_changed":
             _sync_support_request_to_wellbeing(db, integration.student_id, integration.provider, payload)
         run.accepted_count += 1
@@ -247,11 +308,11 @@ def ingest_events(
     run.status = "completed"
     run.finished_at = utc_now()
     integration.last_synced_at = run.finished_at
-    db.commit()
 
     if run.accepted_count > 0:
         from backend.app.engine.pipeline import recompute_student_pipeline
 
+        db.flush()
         recompute_student_pipeline(db, integration.student_id)
         broker.publish(
             integration.student_id,
@@ -263,6 +324,8 @@ def ingest_events(
             "action_updated",
             {"student_id": integration.student_id, "reason": trigger_type},
         )
+    else:
+        db.commit()
 
     broker.publish(
         integration.student_id,

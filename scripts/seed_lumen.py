@@ -106,7 +106,7 @@ def _oauth_connect_and_sync(
         status="connected",
     )
     db.add(src)
-    db.commit()
+    db.flush()
 
     run_integration_sync(db, src, trigger_type="seed_sync", http_client=client)
 
@@ -122,8 +122,12 @@ def _oauth_connect_and_sync(
         status="connected",
     )
     db.add(desk_src)
-    db.commit()
-    run_integration_sync(db, desk_src, trigger_type="seed_sync", http_client=client)
+    desk_resp = client.get(f"{base_url}/api/v1/desk/requests", headers={"Authorization": f"Bearer {tok_data['access_token']}"})
+    if desk_resp.status_code == 200 and desk_resp.json().get("items"):
+        db.flush()
+        run_integration_sync(db, desk_src, trigger_type="seed_sync", http_client=client)
+    else:
+        db.commit()
 
 
 def seed_through_campus_lms(
@@ -173,7 +177,7 @@ def seed_through_campus_lms(
                 active_token=token,
             )
             db.add(student)
-            db.commit()
+            db.flush()
             _oauth_connect_and_sync(db, student, client, base_url=base_url if effective_base == base_url else effective_base)
             if effective_base != base_url:
                 for src in db.query(IntegrationSource).filter(IntegrationSource.student_id == sid).all():

@@ -45,3 +45,9 @@ recovery:
   recovering_dev_now_max: 1.0
   worsening_delta: 0.50
   flat_escalation_count: 2
+sync_interval_minutes: 15
+runway:
+  default_mu: 0.80
+  default_sigma: 0.05
+  default_target_ratio: 0.78
+  band_sigma_multiplier: 1.0

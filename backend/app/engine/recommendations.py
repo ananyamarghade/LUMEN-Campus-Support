@@ -276,6 +276,18 @@ def sync_actions_for_student(
     baseline_pct = round(sc_series[-1]["baseline_mu"] * 100) if sc_series else 80
     recent_pct = round(sc_series[-1]["value"] * 100) if sc_series else 70
 
+    late_series = series_map.get((course_obj.course_id, "lateness_h"), []) if course_obj else []
+    if not late_series:
+        for (_, sig_k), pts in series_map.items():
+            if sig_k == "lateness_h" and pts:
+                late_series = pts
+                break
+    if late_series:
+        mu_h = float(late_series[-1]["baseline_mu"])
+        baseline_timing_str = f"{round(abs(mu_h))}h early" if mu_h <= 0 else f"{round(mu_h)}h late"
+    else:
+        baseline_timing_str = "on your usual schedule"
+
     act_series = series_map.get((course_obj.course_id, "activity_log"), []) if course_obj else []
     baseline_act = round(float(act_series[-1]["meta"].get("event_count", 20))) if act_series else 20
     recent_act = round(float(act_series[-1]["meta"].get("event_count", 12))) if act_series else 12
@@ -299,7 +311,7 @@ def sync_actions_for_student(
         "baseline_pct": baseline_pct,
         "recent_pct": recent_pct,
         "pass_mark_pct": round(float(cfg["pass_mark_threshold"]) * 100),
-        "baseline_timing": "19h early",
+        "baseline_timing": baseline_timing_str,
         "peak_load_pct": peak_load_pct,
         "median_load_pct": median_load_pct,
         "sequence_summary": seq_summary,

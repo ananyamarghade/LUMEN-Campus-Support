@@ -289,24 +289,25 @@ def rebuild_student_signals(db: Session, student_id: str) -> dict[tuple[str, str
         )
     series_map[("__ALL__", "load_index")] = compute_series_metrics(load_points, "load_index", cfg)
 
-    for (cid, sig_name), points in series_map.items():
-        for pt in points:
-            db.add(
-                SignalObservation(
-                    student_id=student_id,
-                    course_id=cid,
-                    signal_name=sig_name,
-                    observed_at=pt["observed_at"],
-                    week_index=pt["week_index"],
-                    value=pt["value"],
-                    baseline_mu=pt["baseline_mu"],
-                    baseline_sigma=pt["baseline_sigma"],
-                    z_score=pt["z_score"],
-                    cusum=pt["cusum"],
-                    in_alarm=pt["in_alarm"],
-                    onset_at=pt["onset_at"],
-                    meta_json=json.dumps(pt["meta"]),
-                )
-            )
+    obs_rows = [
+        SignalObservation(
+            student_id=student_id,
+            course_id=cid,
+            signal_name=sig_name,
+            observed_at=pt["observed_at"],
+            week_index=pt["week_index"],
+            value=pt["value"],
+            baseline_mu=pt["baseline_mu"],
+            baseline_sigma=pt["baseline_sigma"],
+            z_score=pt["z_score"],
+            cusum=pt["cusum"],
+            in_alarm=pt["in_alarm"],
+            onset_at=pt["onset_at"],
+            meta_json=json.dumps(pt["meta"]),
+        )
+        for (cid, sig_name), points in series_map.items()
+        for pt in points
+    ]
+    db.add_all(obs_rows)
     db.flush()
     return series_map

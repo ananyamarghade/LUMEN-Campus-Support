@@ -108,7 +108,7 @@ class DemoCampusLmsAdapter(LmsAdapter):
                 score_map = self._effective_fields(mapping_config, "score_posted", override_mapping)
                 latest_cursor = since
                 while True:
-                    params: dict[str, Any] = {"page": page, "page_size": 20}
+                    params: dict[str, Any] = {"page": page, "page_size": 100}
                     if since:
                         params["since"] = since
                     resp = request_with_retry(
@@ -134,7 +134,7 @@ class DemoCampusLmsAdapter(LmsAdapter):
                 att_map = self._effective_fields(mapping_config, "attendance_recorded", override_mapping)
                 latest_cursor = since
                 while True:
-                    params = {"page": page, "page_size": 50}
+                    params = {"page": page, "page_size": 200}
                     if since:
                         params["since"] = since
                     resp = request_with_retry(

@@ -807,7 +807,19 @@ def create_app() -> FastAPI:
                     "primary_pattern": f.primary_pattern if f else None,
                 }
             )
-        return {"personas": items, "campus_lms_console": f"{get_campus_lms_url()}/console"}
+        current_week: int | None = None
+        try:
+            with httpx.Client(timeout=1.0) as client:
+                h = client.get(f"{get_campus_lms_url()}/health")
+                if h.status_code == 200:
+                    current_week = h.json().get("current_week")
+        except Exception:
+            current_week = None
+        return {
+            "personas": items,
+            "campus_lms_console": f"{get_campus_lms_url()}/console",
+            "current_week": current_week,
+        }
 
     @app.post("/v1/demo/persona")
     def switch_demo_persona(

@@ -11,7 +11,8 @@ interface PresenterConsoleProps {
 
 export function PresenterConsole({ open, onClose, onPersonaChanged }: PresenterConsoleProps) {
   const [personas, setPersonas] = useState<DemoPersona[]>([]);
-  const [consoleUrl, setConsoleUrl] = useState("http://127.0.0.1:8002/console");
+  const [consoleUrl, setConsoleUrl] = useState("");
+  const [currentWeek, setCurrentWeek] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [statusText, setStatusText] = useState("");
   const activeToken = getStudentToken();
@@ -23,6 +24,7 @@ export function PresenterConsole({ open, onClose, onPersonaChanged }: PresenterC
       .then((res) => {
         setPersonas(res.personas);
         if (res.campus_lms_console) setConsoleUrl(res.campus_lms_console);
+        if (typeof res.current_week === "number") setCurrentWeek(res.current_week);
       })
       .catch(() => setStatusText("Unable to load personas"));
   }, [open]);
@@ -79,7 +81,14 @@ export function PresenterConsole({ open, onClose, onPersonaChanged }: PresenterC
     >
       <div className="w-full max-w-lg rounded-xl bg-surface border border-line p-6 space-y-4">
         <div className="flex items-center justify-between border-b border-line pb-3">
-          <h2 className="text-base font-semibold text-deep">Presenter Console</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-semibold text-deep">Presenter Console</h2>
+            {currentWeek !== null && (
+              <span className="text-xs font-semibold px-2 py-0.5 rounded bg-paper border border-line text-deep tabular-nums">
+                Week {currentWeek}
+              </span>
+            )}
+          </div>
           <button
             type="button"
             onClick={onClose}
@@ -137,15 +146,17 @@ export function PresenterConsole({ open, onClose, onPersonaChanged }: PresenterC
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Reset Seed</span>
           </button>
-          <a
-            href={consoleUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-line bg-paper text-infoTone text-xs font-medium hover:bg-white ml-auto"
-          >
-            <span>Campus LMS Console</span>
-            <ExternalLink className="w-3.5 h-3.5" />
-          </a>
+          {consoleUrl && (
+            <a
+              href={consoleUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-line bg-paper text-infoTone text-xs font-medium hover:bg-white ml-auto"
+            >
+              <span>Campus LMS Console</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          )}
         </div>
 
         {statusText && (

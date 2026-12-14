@@ -5,26 +5,45 @@ from typing import Any
 import yaml
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
+_FILE_CACHE: dict[Path, tuple[int, Any]] = {}
+
+
+def _load_yaml_cached(path: Path) -> Any:
+    mtime = path.stat().st_mtime_ns
+    cached = _FILE_CACHE.get(path)
+    if cached and cached[0] == mtime:
+        return cached[1]
+    with path.open("r", encoding="utf-8") as fh:
+        data = yaml.safe_load(fh)
+    _FILE_CACHE[path] = (mtime, data)
+    return data
+
+
+def _load_json_cached(path: Path) -> Any:
+    mtime = path.stat().st_mtime_ns
+    cached = _FILE_CACHE.get(path)
+    if cached and cached[0] == mtime:
+        return cached[1]
+    with path.open("r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    _FILE_CACHE[path] = (mtime, data)
+    return data
 
 
 def load_engine_config() -> dict[str, Any]:
-    with (CONFIG_DIR / "engine.yaml").open("r", encoding="utf-8") as fh:
-        return yaml.safe_load(fh)
+    return _load_yaml_cached(CONFIG_DIR / "engine.yaml")
 
 
 def load_patterns_config() -> dict[str, Any]:
-    with (CONFIG_DIR / "patterns.yaml").open("r", encoding="utf-8") as fh:
-        return yaml.safe_load(fh)["patterns"]
+    return _load_yaml_cached(CONFIG_DIR / "patterns.yaml")["patterns"]
 
 
 def load_questions_config() -> list[dict[str, Any]]:
-    with (CONFIG_DIR / "questions.yaml").open("r", encoding="utf-8") as fh:
-        return yaml.safe_load(fh)["questions"]
+    return _load_yaml_cached(CONFIG_DIR / "questions.yaml")["questions"]
 
 
 def load_actions_config() -> list[dict[str, Any]]:
-    with (CONFIG_DIR / "actions.yaml").open("r", encoding="utf-8") as fh:
-        return yaml.safe_load(fh)["actions"]
+    return _load_yaml_cached(CONFIG_DIR / "actions.yaml")["actions"]
 
 
 def load_mapping_config(provider: str) -> dict[str, Any]:
@@ -38,8 +57,7 @@ def load_mapping_config(provider: str) -> dict[str, Any]:
     filename = file_map.get(provider)
     if not filename:
         raise ValueError(f"unsupported_provider:{provider}")
-    with (CONFIG_DIR / "mappings" / filename).open("r", encoding="utf-8") as fh:
-        return json.load(fh)
+    return _load_json_cached(CONFIG_DIR / "mappings" / filename)
 
 
 def list_all_mappings() -> list[dict[str, Any]]:

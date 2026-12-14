@@ -53,6 +53,7 @@ class CampusLmsStore:
     def connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA synchronous=NORMAL")
         return conn
 
     def init_schema(self) -> None:
@@ -204,6 +205,11 @@ class CampusLmsStore:
                     target TEXT NOT NULL,
                     at TEXT NOT NULL
                 );
+                CREATE INDEX IF NOT EXISTS idx_sub_stu ON submissions(student_id);
+                CREATE INDEX IF NOT EXISTS idx_att_stu ON attendance(student_id);
+                CREATE INDEX IF NOT EXISTS idx_act_stu ON weekly_activity(student_id);
+                CREATE INDEX IF NOT EXISTS idx_ass_cid ON assessments(course_id);
+                CREATE INDEX IF NOT EXISTS idx_desk_stu ON desk_requests(student_id);
                 """
             )
             for alter_sql in (

@@ -39,8 +39,8 @@ export function ActionPlanPage({ refreshSignal }: ActionPlanPageProps) {
 
   const [selectedSections, setSelectedSections] = useState<string[]>([]);
   const [capsuleTitle, setCapsuleTitle] = useState("");
-  const [expiresHours, setExpiresHours] = useState(72);
-  const [viewLimit, setViewLimit] = useState(10);
+  const [expiresHours, setExpiresHours] = useState(0);
+  const [viewLimit, setViewLimit] = useState(0);
   const [preview, setPreview] = useState<Record<string, unknown> | null>(null);
   const [creatingCapsule, setCreatingCapsule] = useState(false);
 

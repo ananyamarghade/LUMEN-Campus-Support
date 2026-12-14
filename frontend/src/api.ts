@@ -170,7 +170,12 @@ export const api = {
   disconnectIntegration: (integrationId: string) =>
     requestJson(`/v1/integrations/${integrationId}`, { method: "DELETE" }),
   getDemoPersonas: () =>
-    requestJson<{ personas: DemoPersona[]; campus_lms_url?: string; campus_lms_console: string }>(
+    requestJson<{
+      personas: DemoPersona[];
+      campus_lms_url?: string;
+      campus_lms_console: string;
+      current_week?: number | null;
+    }>(
       "/v1/demo/personas",
       undefined,
       false

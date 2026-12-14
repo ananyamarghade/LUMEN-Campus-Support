@@ -14,11 +14,15 @@ from backend.app.wellbeing.db import (
     init_wellbeing_db,
 )
 from backend.app.wellbeing.models import (
+    AuthSession,
     CheckIn,
     ConsentRecord,
     FollowUp,
+    LoginAttempt,
+    OfficerReview,
     SupportRequest,
     SupportRequestEvent,
+    UrgentRequest,
     WellbeingAccount,
     WellbeingAuditLog,
     WellbeingEvidence,
@@ -44,6 +48,10 @@ def _wipe_wellbeing_tables() -> None:
     wb_db = WellbeingSessionLocal()
     try:
         for model in (
+            AuthSession,
+            LoginAttempt,
+            OfficerReview,
+            UrgentRequest,
             WellbeingAuditLog,
             FollowUp,
             SupportRequestEvent,
@@ -68,12 +76,16 @@ def reset_all_demo_data() -> float:
     get_engine().dispose()
     get_wellbeing_engine().dispose()
 
+    unlinked_all = True
     for db_name in ("campus_lms.db", "lumen.db", "wellbeing.db"):
         _remove_sqlite_files(data_dir, db_name)
+        if (data_dir / db_name).exists():
+            unlinked_all = False
 
     init_db()
     init_wellbeing_db()
-    _wipe_wellbeing_tables()
+    if not unlinked_all:
+        _wipe_wellbeing_tables()
 
     db = SessionLocal()
     wb_db = WellbeingSessionLocal()

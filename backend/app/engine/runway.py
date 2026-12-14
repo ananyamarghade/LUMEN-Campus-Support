@@ -1,8 +1,10 @@
+from datetime import datetime, timezone
 import json
 from typing import Any
 
 from sqlalchemy.orm import Session
 
+from backend.app.config_loader import load_engine_config
 from backend.app.engine.recommendations import build_p2_two_week_plan
 from backend.app.engine.signals import parse_iso
 from backend.app.models import Assessment, CanonicalEvent, Course, Finding, SignalObservation
@@ -14,6 +16,8 @@ def compute_recovery_runway(
     finding: Finding,
     target_pct: float | None = None,
 ) -> dict[str, Any]:
+    cfg = load_engine_config()
+    runway_cfg = cfg.get("runway") or {}
     courses = db.query(Course).filter(Course.student_id == student_id).all()
     courses_by_id = {c.course_id: c for c in courses}
 
@@ -23,7 +27,7 @@ def compute_recovery_runway(
         .order_by(SignalObservation.observed_at.asc())
         .all()
     )
-    latest_dt = parse_iso(all_obs[-1].observed_at) if all_obs else parse_iso("2026-12-07T10:00:00Z")
+    latest_dt = parse_iso(all_obs[-1].observed_at) if all_obs else datetime.now(timezone.utc)
 
     course_id = finding.course_id
     if not course_id and courses:
@@ -35,14 +39,16 @@ def compute_recovery_runway(
     score_obs = [
         o for o in all_obs if o.course_id == course_id and o.signal_name == "score_ratio"
     ]
-    mu = float(score_obs[-1].baseline_mu) if score_obs else 0.80
-    sigma = float(score_obs[-1].baseline_sigma) if score_obs else 0.05
-    threshold_ratio = max(0.0, mu - 1.0 * sigma)
+    mu = float(score_obs[-1].baseline_mu) if score_obs else float(runway_cfg.get("default_mu", 0.80))
+    sigma = float(score_obs[-1].baseline_sigma) if score_obs else float(runway_cfg.get("default_sigma", 0.05))
+    band_mult = float(runway_cfg.get("band_sigma_multiplier", 1.0))
+    threshold_ratio = max(0.0, mu - band_mult * sigma)
     threshold_pct = round(threshold_ratio * 100)
     usual_low_pct = threshold_pct
-    usual_high_pct = min(100, round((mu + 1.0 * sigma) * 100))
+    usual_high_pct = min(100, round((mu + band_mult * sigma) * 100))
 
-    target_ratio = (float(target_pct) / 100.0) if target_pct is not None else max(threshold_ratio, 0.78)
+    default_target = float(runway_cfg.get("default_target_ratio", 0.78))
+    target_ratio = (float(target_pct) / 100.0) if target_pct is not None else max(threshold_ratio, default_target)
     target_ratio = max(0.0, min(1.0, target_ratio))
     chosen_pct = round(target_ratio * 100, 1)
 
