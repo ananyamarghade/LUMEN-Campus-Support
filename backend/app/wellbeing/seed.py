@@ -72,6 +72,9 @@ def seed_wellbeing_data(
         ("stu_priya", "Priya Menon", "priya.menon@campus.edu"),
         ("stu_karan", "Karan Shah", "karan.shah@campus.edu"),
         ("stu_divya", "Divya Rao", "divya.rao@campus.edu"),
+        ("stu_sneha", "Sneha Pillai", "sneha.pillai@campus.edu"),
+        ("stu_arjun", "Arjun Rao", "arjun.rao@campus.edu"),
+        ("stu_rahul", "Rahul Khanna", "rahul.khanna@campus.edu"),
     ]
 
     for sid, name, email in student_defs:
@@ -104,12 +107,26 @@ def seed_wellbeing_data(
                 revoked_at=None,
             )
         )
+        wb_db.add(
+            ConsentRecord(
+                student_id=sid,
+                scope="officer_review",
+                granted_at=(now - timedelta(days=30)) if sid == "stu_rahul" else None,
+                revoked_at=None,
+            )
+        )
 
     staff_defs = [
         ("inst_kavita", "kavita.rao@campus.edu", "Dr. Kavita Rao", "instructor", "Database Systems"),
+        ("inst_arvind", "arvind.kulkarni@campus.edu", "Prof. Arvind Kulkarni", "instructor", "Probability and Statistics"),
         ("staff_counselling", "counselling.desk@campus.edu", "Meenakshi Iyer", "services_staff", "Counselling"),
         ("staff_affairs", "affairs.desk@campus.edu", "Raghavendra Menon", "desk_staff", "Student Affairs"),
+        ("staff_financial", "financial.desk@campus.edu", "Nandini Kulkarni", "desk_staff", "Financial Aid"),
         ("staff_hostel", "hostel.welfare@campus.edu", "Rajesh Nair", "services_staff", "Hostel Welfare"),
+        ("staff_career", "career.desk@campus.edu", "Vikramaditya Joshi", "desk_staff", "Career Mentor"),
+        ("staff_communication", "communication.desk@campus.edu", "Sonia Nair", "desk_staff", "Communication Lab"),
+        ("staff_flexibility", "flexibility.desk@campus.edu", "Dr. Ramesh Kulkarni", "desk_staff", "Academic Flexibility"),
+        ("staff_mentor", "mentor.desk@campus.edu", "Prof. Nandita Sen", "desk_staff", "Faculty Mentor"),
         ("officer_lumen", "support.officer@campus.edu", "Deepak Malhotra", "support_officer", "Student Support"),
         ("oncall_lumen", "oncall.duty@campus.edu", "Anjali Deshmukh", "on_call_responder", "On-Call"),
         ("staff_manager", "services.manager@campus.edu", "Dr. Sunita Verma", "services_manager", "Student Services"),
@@ -138,6 +155,7 @@ def seed_wellbeing_data(
         conn_seq: list[int],
         routine_seq: list[int],
         note_last: str | None = None,
+        help_topic_last: str | None = None,
     ) -> None:
         n = len(stress_seq)
         for idx in range(n):
@@ -155,6 +173,7 @@ def seed_wellbeing_data(
                     connection=conn_seq[idx],
                     routine=routine_seq[idx],
                     financial_strain=None,
+                    help_topic=help_topic_last if (help_topic_last and idx == n - 1) else None,
                     wants_support=(sid == "stu_priya" and idx >= 7),
                     note_encrypted=note_enc,
                     source="Demo history",
@@ -196,6 +215,28 @@ def seed_wellbeing_data(
         [2, 2, 2, 2, 2, 2, 2, 2],
         [4, 4, 4, 4, 4, 4, 4, 4],
         [4, 4, 4, 4, 4, 4, 4, 4],
+    )
+    add_checkins_series(
+        "stu_sneha",
+        [2, 2, 3, 3, 4, 4, 4, 5],
+        [2, 2, 3, 3, 3, 4, 4, 4],
+        [4, 4, 4, 4, 4, 4, 4, 4],
+        [4, 4, 4, 3, 3, 2, 2, 2],
+    )
+    add_checkins_series(
+        "stu_arjun",
+        [2, 2, 2, 2, 2, 2],
+        [2, 2, 2, 2, 2, 2],
+        [4, 4, 4, 4, 4, 4],
+        [4, 4, 4, 4, 4, 4],
+        help_topic_last="communication_practice",
+    )
+    add_checkins_series(
+        "stu_rahul",
+        [2, 2, 3, 3, 3, 3, 3, 3],
+        [2, 2, 2, 3, 3, 3, 3, 3],
+        [4, 4, 4, 4, 4, 4, 4, 4],
+        [4, 4, 4, 4, 3, 3, 3, 3],
     )
 
     priya_req_created = now - timedelta(days=9)
@@ -275,10 +316,63 @@ def seed_wellbeing_data(
             source="Student Services desk",
         )
     )
+
+    arjun_req_created = now - timedelta(days=14)
+    arjun_req_resp = arjun_req_created + timedelta(days=2)
+    arjun_req_res = now - timedelta(days=2)
+    wb_db.add(
+        SupportRequest(
+            id="req_arjun_comm",
+            student_id="stu_arjun",
+            department="Communication Lab",
+            category="communication_practice",
+            status="resolved",
+            assignee="Sonia Nair",
+            created_at=arjun_req_created,
+            first_response_at=arjun_req_resp,
+            updated_at=arjun_req_res,
+            redirected_count=0,
+            capsule_id=None,
+            capsule_sections_json="[]",
+            closure_answer=None,
+            closure_outcome="Completed two seminar communication sessions.",
+            source="Student Services desk",
+        )
+    )
+    wb_db.add(
+        SupportRequestEvent(
+            request_id="req_arjun_comm",
+            event_type="request_created",
+            occurred_at=arjun_req_created,
+            department="Communication Lab",
+            detail="Requested presentation and seminar speaking practice.",
+            source="Student Services desk",
+        )
+    )
+    wb_db.add(
+        SupportRequestEvent(
+            request_id="req_arjun_comm",
+            event_type="staff_responded",
+            occurred_at=arjun_req_resp,
+            department="Communication Lab",
+            detail="Completed first Communication Lab coaching session.",
+            source="Student Services desk",
+        )
+    )
+    wb_db.add(
+        SupportRequestEvent(
+            request_id="req_arjun_comm",
+            event_type="resolved",
+            occurred_at=arjun_req_res,
+            department="Communication Lab",
+            detail="Completed second practice session and wrapped up support plan.",
+            source="Student Services desk",
+        )
+    )
     wb_db.commit()
 
     results: list[dict[str, Any]] = []
-    for sid in ("stu_priya", "stu_rohan", "stu_karan", "stu_divya", "stu_aanya"):
+    for sid in ("stu_priya", "stu_rohan", "stu_karan", "stu_divya", "stu_aanya", "stu_sneha", "stu_arjun", "stu_rahul"):
         finding = recompute_wellbeing_for_student(wb_db, sid, academic_db=academic_db, ref_now=now)
         results.append(
             {
@@ -291,4 +385,7 @@ def seed_wellbeing_data(
             }
         )
     wb_db.commit()
+    from backend.app.wellbeing.service import sync_academic_officer_reviews
+
+    sync_academic_officer_reviews(wb_db, academic_db)
     return results

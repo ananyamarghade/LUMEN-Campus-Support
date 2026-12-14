@@ -366,6 +366,9 @@ STUDENTS = [
     {"id": "stu_priya", "name": "Priya Menon", "email": "priya.menon@campus.edu"},
     {"id": "stu_karan", "name": "Karan Shah", "email": "karan.shah@campus.edu"},
     {"id": "stu_divya", "name": "Divya Rao", "email": "divya.rao@campus.edu"},
+    {"id": "stu_sneha", "name": "Sneha Pillai", "email": "sneha.pillai@campus.edu"},
+    {"id": "stu_arjun", "name": "Arjun Rao", "email": "arjun.rao@campus.edu"},
+    {"id": "stu_rahul", "name": "Rahul Khanna", "email": "rahul.khanna@campus.edu"},
 ]
 
 
@@ -573,6 +576,44 @@ def build_seed_records() -> dict:
         add_att_series("stu_isha", cid, 8, {(2, 1), (6, 2)})
         add_act_series("stu_isha", cid, [16, 17, 16, 16, 17, 16, 16, 17])
 
+    for idx, aid in enumerate(["CS301-A1", "CS301-A2", "CS301-A3", "CS301-A4", "CS301-A5"]):
+        late = 16.0 if aid == "CS301-A5" else -16.0
+        add_sub("stu_sneha", aid, late, [0.80, 0.79, 0.78, 0.77, 0.76][idx])
+    for idx, aid in enumerate(["MA204-A1", "MA204-A2", "MA204-A3", "MA204-A4", "MA204-A5"]):
+        add_sub("stu_sneha", aid, -15.0, [0.79, 0.80, 0.78, 0.77, 0.77][idx])
+    for idx, aid in enumerate(["CS302-A1", "CS302-A2", "CS302-A3", "CS302-A4", "CS302-A5"]):
+        add_sub("stu_sneha", aid, -14.0, [0.80, 0.78, 0.79, 0.77, 0.76][idx])
+    for idx, aid in enumerate(["CS305-A1", "CS305-A2", "CS305-A3", "CS305-A4"]):
+        late = 18.0 if aid == "CS305-A4" else -15.0
+        add_sub("stu_sneha", aid, late, [0.79, 0.78, 0.77, 0.76][idx])
+    for cid in ("CS301", "MA204", "CS302", "CS305"):
+        add_att_series("stu_sneha", cid, 8, {(3, 1), (6, 2), (7, 1), (8, 3)})
+        add_act_series("stu_sneha", cid, [19, 20, 19, 20, 19, 18, 19, 18])
+
+    for aid, sr in [("CS301-A1", 0.86), ("CS301-A2", 0.88), ("CS301-A3", 0.85), ("CS301-A4", 0.87), ("CS301-A5", 0.86)]:
+        add_sub("stu_arjun", aid, -18.0, sr)
+    for aid, sr in [("MA204-A1", 0.85), ("MA204-A2", 0.87), ("MA204-A3", 0.86), ("MA204-A4", 0.88), ("MA204-A5", 0.86)]:
+        add_sub("stu_arjun", aid, -17.0, sr)
+    for aid, sr in [("CS302-A1", 0.87), ("CS302-A2", 0.85), ("CS302-A3", 0.88), ("CS302-A4", 0.86), ("CS302-A5", 0.87)]:
+        add_sub("stu_arjun", aid, -19.0, sr)
+    for aid, sr in [("CS305-A1", 0.88), ("CS305-A2", 0.86), ("CS305-A3", 0.87), ("CS305-A4", 0.85)]:
+        add_sub("stu_arjun", aid, -16.0, sr)
+    for cid in ("CS301", "MA204", "CS302", "CS305"):
+        add_att_series("stu_arjun", cid, 8, {(4, 2)})
+        add_act_series("stu_arjun", cid, [21, 22, 21, 22, 21, 22, 21, 22])
+
+    for aid, sr in [("CS301-A1", 0.90), ("CS301-A2", 0.89), ("CS301-A3", 0.90), ("CS301-A4", 0.58), ("CS301-A5", 0.55)]:
+        add_sub("stu_rahul", aid, -14.0 if sr > 0.7 else 4.0, sr)
+    for aid, sr in [("MA204-A1", 0.89), ("MA204-A2", 0.90), ("MA204-A3", 0.88), ("MA204-A4", 0.57), ("MA204-A5", 0.55)]:
+        add_sub("stu_rahul", aid, -15.0 if sr > 0.7 else 6.0, sr)
+    for aid, sr in [("CS302-A1", 0.90), ("CS302-A2", 0.89), ("CS302-A3", 0.90), ("CS302-A4", 0.59), ("CS302-A5", 0.55)]:
+        add_sub("stu_rahul", aid, -13.0 if sr > 0.7 else 3.0, sr)
+    for aid, sr in [("CS305-A1", 0.91), ("CS305-A2", 0.89), ("CS305-A3", 0.88), ("CS305-A4", 0.56)]:
+        add_sub("stu_rahul", aid, -14.0 if sr > 0.7 else 5.0, sr)
+    for cid in ("CS301", "MA204", "CS302", "CS305"):
+        add_att_series("stu_rahul", cid, 8, {(3, 2), (5, 2), (6, 1), (7, 3), (8, 2)})
+        add_act_series("stu_rahul", cid, [20, 21, 20, 19, 15, 13, 12, 11])
+
     pending_week_events[9] = [
         {
             "event_type": "submission_recorded",
@@ -651,6 +692,9 @@ def build_seed_records() -> dict:
     divya_created = iso(now_utc - timedelta(days=56))
     divya_resp = iso(now_utc - timedelta(days=54))
     divya_res = iso(now_utc - timedelta(days=51))
+    arjun_created = iso(now_utc - timedelta(days=14))
+    arjun_resp = iso(now_utc - timedelta(days=12))
+    arjun_res = iso(now_utc - timedelta(days=2))
 
     desk_requests = [
         {
@@ -675,6 +719,18 @@ def build_seed_records() -> dict:
             "created_at": divya_created,
             "first_response_at": divya_resp,
             "updated_at": divya_res,
+            "redirected_count": 0,
+        },
+        {
+            "id": "req_arjun_comm",
+            "student_id": "stu_arjun",
+            "department": "Communication Lab",
+            "category": "communication_practice",
+            "status": "resolved",
+            "assignee": "Sonia Nair",
+            "created_at": arjun_created,
+            "first_response_at": arjun_resp,
+            "updated_at": arjun_res,
             "redirected_count": 0,
         },
     ]
@@ -707,6 +763,27 @@ def build_seed_records() -> dict:
             "occurred_at": divya_res,
             "department": "Counselling",
             "detail": "Follow-up support plan completed.",
+        },
+        {
+            "request_id": "req_arjun_comm",
+            "event_type": "request_created",
+            "occurred_at": arjun_created,
+            "department": "Communication Lab",
+            "detail": "Requested presentation and seminar speaking practice.",
+        },
+        {
+            "request_id": "req_arjun_comm",
+            "event_type": "staff_responded",
+            "occurred_at": arjun_resp,
+            "department": "Communication Lab",
+            "detail": "Completed first Communication Lab coaching session.",
+        },
+        {
+            "request_id": "req_arjun_comm",
+            "event_type": "resolved",
+            "occurred_at": arjun_res,
+            "department": "Communication Lab",
+            "detail": "Completed second practice session and wrapped up support plan.",
         },
     ]
 

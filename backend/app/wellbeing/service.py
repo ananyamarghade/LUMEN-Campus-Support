@@ -1644,6 +1644,12 @@ def build_wellbeing_home(
 
     what_we_noticed = None
     if finding:
+        ev_rows = (
+            wb_db.query(WellbeingEvidence)
+            .filter(WellbeingEvidence.finding_id == finding.id)
+            .all()
+        )
+        counter_ev_list = [e.detail for e in ev_rows if e.kind == "counter_evidence"]
         what_we_noticed = {
             "finding_id": finding.id,
             "state": finding.state,
@@ -1653,6 +1659,7 @@ def build_wellbeing_home(
             "onset_at": finding.onset_at,
             "summary": finding.summary_text,
             "statements": json.loads(finding.statements_json or "[]"),
+            "counter_evidence": counter_ev_list,
             "watching_notes": json.loads(finding.watching_notes_json or "[]"),
             "context_link": finding.context_link_text,
             "academic_context": finding.academic_context_text,

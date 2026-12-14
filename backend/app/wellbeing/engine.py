@@ -480,6 +480,14 @@ def recompute_wellbeing_for_student(
     if academic_text:
         statements.append(academic_text)
 
+    connection_steady = (
+        "connection" not in shifted_2plus
+        and bool(series_map.get("connection"))
+        and not series_map["connection"][-1]["in_alarm"]
+    )
+    if w1_score >= mod_thresh and connection_steady:
+        statements.append("You still feel connected to people on campus.")
+
     if state == "MULTIPLE_PERSISTENT":
         labels = [pat_cfg["patterns"][c]["label"] for c in ordered_codes]
         summary_text = f"Multiple patterns emerged ({', '.join(labels)}), ordered by when each began."
@@ -495,6 +503,16 @@ def recompute_wellbeing_for_student(
                 "label": pat_cfg["patterns"][code]["label"],
                 "match_value": scores[code],
                 "detail": pat_cfg["patterns"][code]["summary_template"],
+            }
+        )
+    if w1_score >= mod_thresh and connection_steady:
+        evidence_rows.append(
+            {
+                "kind": "counter_evidence",
+                "key": "connection_steady",
+                "label": "Social connection",
+                "match_value": 1.0,
+                "detail": "You still feel connected to people on campus.",
             }
         )
     if academic_text:
