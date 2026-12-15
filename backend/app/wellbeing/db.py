@@ -1,17 +1,17 @@
 import os
-from pathlib import Path
 from typing import Generator
 
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+
+from backend.app.env_config import get_runtime_data_dir
 
 
 def get_wellbeing_database_url() -> str:
     env_url = os.environ.get("LUMEN_WELLBEING_DB_URL")
     if env_url:
         return env_url
-    db_path = Path(__file__).resolve().parent.parent.parent.parent / "data" / "wellbeing.db"
-    db_path.parent.mkdir(parents=True, exist_ok=True)
+    db_path = get_runtime_data_dir() / "wellbeing.db"
     return f"sqlite:///{db_path.as_posix()}"
 
 

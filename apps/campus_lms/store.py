@@ -14,6 +14,7 @@ from backend.app.env_config import (
     get_demo_password,
     get_login_lockout_minutes,
     get_login_max_failures,
+    get_runtime_data_dir,
     get_session_ttl_hours,
 )
 from backend.app.wellbeing.security import hash_password, verify_password
@@ -35,7 +36,7 @@ def default_db_path() -> Path:
     env_path = os.environ.get("CAMPUS_LMS_DB_PATH")
     if env_path:
         return Path(env_path)
-    return Path(__file__).resolve().parent.parent.parent / "data" / "campus_lms.db"
+    return get_runtime_data_dir() / "campus_lms.db"
 
 
 def utc_now_iso() -> str:

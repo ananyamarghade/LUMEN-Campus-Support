@@ -853,9 +853,26 @@ def create_app() -> FastAPI:
 
     @app.post("/v1/demo/advance")
     def advance_demo_clock(db: Session = Depends(get_db)) -> dict[str, Any]:
-        with httpx.Client(timeout=10.0) as client:
-            resp = client.post(
-                f"{get_campus_lms_url()}/console/clock",
+        clock_data: dict[str, Any] = {}
+        in_process_client = None
+        try:
+            with httpx.Client(timeout=5.0) as client:
+                resp = client.post(
+                    f"{get_campus_lms_url()}/console/clock",
+                    headers={"Accept": "application/json", "Authorization": "Bearer tok_admin_lumen"},
+                )
+                resp.raise_for_status()
+                clock_data = resp.json()
+        except Exception:
+            if not os.environ.get("VERCEL"):
+                raise
+            from fastapi.testclient import TestClient
+            from apps.campus_lms.app import create_campus_lms_app
+
+            campus_app = create_campus_lms_app()
+            in_process_client = TestClient(campus_app)
+            resp = in_process_client.post(
+                "http://testserver/console/clock",
                 headers={"Accept": "application/json", "Authorization": "Bearer tok_admin_lumen"},
             )
             resp.raise_for_status()
@@ -866,20 +883,29 @@ def create_app() -> FastAPI:
             .all()
         )
         for src in sources:
-            run_integration_sync(db, src, trigger_type="clock_advance")
+            run_integration_sync(db, src, trigger_type="clock_advance", http_client=in_process_client)
         return {"current_week": clock_data.get("current_week"), "emitted": clock_data.get("emitted")}
 
     @app.post("/v1/demo/reset")
     def reset_demo_environment(db: Session = Depends(get_db)) -> dict[str, Any]:
         from scripts.seed_lumen import seed_through_campus_lms
 
-        with httpx.Client(timeout=10.0) as client:
-            resp = client.post(
-                f"{get_campus_lms_url()}/console/reset",
-                headers={"Accept": "application/json", "Authorization": "Bearer tok_admin_lumen"},
-            )
-            resp.raise_for_status()
-        seeded = seed_through_campus_lms(db, campus_url=get_campus_lms_url())
+        try:
+            with httpx.Client(timeout=5.0) as client:
+                resp = client.post(
+                    f"{get_campus_lms_url()}/console/reset",
+                    headers={"Accept": "application/json", "Authorization": "Bearer tok_admin_lumen"},
+                )
+                resp.raise_for_status()
+            seeded = seed_through_campus_lms(db, campus_url=get_campus_lms_url())
+        except Exception:
+            if not os.environ.get("VERCEL"):
+                raise
+            from fastapi.testclient import TestClient
+            from apps.campus_lms.app import create_campus_lms_app
+
+            campus_app = create_campus_lms_app()
+            seeded = seed_through_campus_lms(db, campus_client=TestClient(campus_app))
         wb_db = WellbeingSessionLocal()
         try:
             seed_wellbeing_data(wb_db, academic_db=db)

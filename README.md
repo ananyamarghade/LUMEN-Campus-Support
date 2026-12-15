@@ -65,6 +65,15 @@ npm test
 - `python scripts/generate_api_client.py`: Regenerates `frontend/src/api.generated.ts` from FastAPI's OpenAPI specification.
 - **Offline-safe startup**: UI fonts (`@fontsource/sora` and `@fontsource/inter`), YAML/JSON config files, and SQLite databases live locally with no CDN or runtime LLM calls required; `make dev` automatically runs initial seeding if `data/lumen.db` or `data/wellbeing.db` is missing.
 
+## Deploying to Vercel
+
+This repository includes `vercel.json`, `api/index.py` (LUMEN Student API), and `api/campus.py` (optional standalone Campus Portal entrypoint):
+
+1. Import `https://github.com/ananyamarghade/LUMEN-Campus-Support` into Vercel as a Vite/Python project (root directory `.`). Vercel reads `vercel.json`, builds `frontend/dist`, and deploys `/v1/*` and `/health` via `api/index.py`.
+2. **Demo mode on Vercel**: When `VERCEL=1` is present and no external DB URL is supplied, SQLite files and keys use `/tmp/lumen_data` and auto-seed the demo student/wellbeing data on cold start (ephemeral per serverless instance).
+3. **Persistent deployment env vars (recommended)**: Configure `LUMEN_DATABASE_URL`, `LUMEN_WELLBEING_DB_URL` (Postgres), `LUMEN_WELLBEING_FERNET_KEY`, `LUMEN_SESSION_SECRET`, `LUMEN_WEBHOOK_SECRET`, and `COOKIE_SECURE=true` in Vercel Project Settings.
+4. **Campus Portal**: Deploy `apps/campus_lms` either locally via `make dev` or as a second Vercel Python project pointing to `api/campus.py`, then set `CAMPUS_LMS_URL` and `LUMEN_API_URL` between the two projects.
+
 ## Role Matrix (`backend/config/policy_matrix.yaml`)
 
 | Role | Portal | Allowed Capabilities | Strict Isolation & Redlines |

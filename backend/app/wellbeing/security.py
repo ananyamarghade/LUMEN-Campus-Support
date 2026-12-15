@@ -1,9 +1,10 @@
 import os
-from pathlib import Path
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from cryptography.fernet import Fernet
+
+from backend.app.env_config import get_runtime_data_dir
 
 _hasher = PasswordHasher()
 
@@ -23,8 +24,7 @@ def get_fernet() -> Fernet:
     env_key = os.environ.get("LUMEN_WELLBEING_FERNET_KEY")
     if env_key:
         return Fernet(env_key.encode("utf-8"))
-    key_file = Path(__file__).resolve().parent.parent.parent.parent / "data" / ".wellbeing_fernet.key"
-    key_file.parent.mkdir(parents=True, exist_ok=True)
+    key_file = get_runtime_data_dir() / ".wellbeing_fernet.key"
     if key_file.exists():
         raw_key = key_file.read_bytes().strip()
     else:

@@ -50,13 +50,21 @@ def get_webhook_url() -> str:
     return os.environ.get("LUMEN_WEBHOOK_URL", f"{get_lumen_api_url()}/v1/webhooks/lms")
 
 
+def get_runtime_data_dir() -> Path:
+    if os.environ.get("VERCEL"):
+        target = Path("/tmp/lumen_data")
+    else:
+        target = ROOT_DIR / "data"
+    target.mkdir(parents=True, exist_ok=True)
+    return target
+
+
 def get_webhook_secret() -> str:
     load_dotenv_once()
     val = os.environ.get("LUMEN_WEBHOOK_SECRET", "").strip()
     if val:
         return val
-    secret_file = ROOT_DIR / "data" / ".webhook_secret"
-    secret_file.parent.mkdir(parents=True, exist_ok=True)
+    secret_file = get_runtime_data_dir() / ".webhook_secret"
     if secret_file.exists():
         return secret_file.read_text(encoding="utf-8").strip()
     secret_file.write_text(_EPHEMERAL_WEBHOOK_SECRET, encoding="utf-8")
@@ -68,8 +76,7 @@ def get_session_secret() -> str:
     val = os.environ.get("LUMEN_SESSION_SECRET", "").strip()
     if val:
         return val
-    secret_file = ROOT_DIR / "data" / ".session_secret"
-    secret_file.parent.mkdir(parents=True, exist_ok=True)
+    secret_file = get_runtime_data_dir() / ".session_secret"
     if secret_file.exists():
         return secret_file.read_text(encoding="utf-8").strip()
     secret_file.write_text(_EPHEMERAL_SESSION_SECRET, encoding="utf-8")

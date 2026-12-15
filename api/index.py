@@ -1,0 +1,43 @@
+import os
+import sys
+from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+os.environ.setdefault("COOKIE_SECURE", "true" if os.environ.get("VERCEL") else "false")
+
+from fastapi.testclient import TestClient
+
+from apps.campus_lms.app import create_campus_lms_app
+from backend.app.db import SessionLocal, init_db
+from backend.app.main import app as _lumen_app
+from backend.app.models import Student
+from backend.app.wellbeing.db import WellbeingSessionLocal, init_wellbeing_db
+from backend.app.wellbeing.seed import seed_wellbeing_data
+from scripts.seed_lumen import seed_through_campus_lms
+
+
+def _ensure_serverless_seed() -> None:
+    init_db()
+    init_wellbeing_db()
+    db = SessionLocal()
+    wb_db = WellbeingSessionLocal()
+    try:
+        if db.query(Student).first() is None:
+            campus_app = create_campus_lms_app()
+            seeded = seed_through_campus_lms(
+                db,
+                campus_client=TestClient(campus_app),
+                skip_console_reset=True,
+            )
+            if seeded:
+                seed_wellbeing_data(wb_db, academic_db=db)
+    finally:
+        wb_db.close()
+        db.close()
+
+
+_ensure_serverless_seed()
+app = _lumen_app

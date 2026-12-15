@@ -1,10 +1,6 @@
 .env
 DEMO_ACCOUNTS.md
-data/*.db
-data/*.db-wal
-data/*.db-shm
-data/*.db-journal
-data/.wellbeing_fernet.key
+data/
 __pycache__/
 *.py[cod]
 .pytest_cache/
