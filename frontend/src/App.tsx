@@ -35,10 +35,8 @@ function StudentShell() {
 
   const checkSession = useCallback(async () => {
     try {
-      const [sess, cfg] = await Promise.all([
-        api.getSession(),
-        api.getUiConfig().catch(() => null),
-      ]);
+      const sess = await api.getSession();
+      const cfg = await api.getUiConfig().catch(() => null);
       setStudent(sess.student);
       if (cfg) {
         setUiCfg(cfg);

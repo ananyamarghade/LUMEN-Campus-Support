@@ -182,7 +182,7 @@ export function Layout({ student, liveNotice, onLogout, onOpenTour, children }: 
         </div>
       </header>
 
-      <main className="flex-1 md:pl-64 pb-20 md:pb-12">
+      <main className="flex-1 min-w-0 md:pl-64 pb-20 md:pb-12">
         <div className="max-w-5xl mx-auto px-4 sm:px-8 py-6 sm:py-8">
           <div className="sr-only" aria-live="polite" role="status">
             {liveNotice}

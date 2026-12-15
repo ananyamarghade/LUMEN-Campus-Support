@@ -3,11 +3,13 @@ import { Link } from "react-router-dom";
 import { ArrowRight, Calendar, Clock, Eye, HelpCircle, Info } from "lucide-react";
 import { api } from "../api";
 import { CheckInCard } from "../components/CheckInCard";
+import { DeadlineStripChart } from "../components/DeadlineStripChart";
 import { ErrorStateCard } from "../components/ErrorStateCard";
 import { NoticedList } from "../components/NoticedList";
 import { ChartSkeleton, PageSkeleton } from "../components/Skeletons";
 import { SourceTag } from "../components/SourceTag";
 import { StatusBadge } from "../components/StatusBadge";
+import { WellbeingGlanceChart } from "../components/WellbeingGlanceChart";
 import { YourOptionsCard } from "../components/YourOptionsCard";
 import type { HomePayload, UiConfigPayload, WellbeingHomePayload } from "../types";
 
@@ -142,29 +144,7 @@ export function HomePage({ refreshSignal, onDataLoaded }: HomePageProps) {
 
   const chg = data.important_change;
   const isHealthy = chg.state === "HEALTHY" || chg.state === "INSUFFICIENT_EVIDENCE" || chg.state === "NO_SOURCE";
-  const seriesEntries = Object.entries(wb?.series || {}).filter(([, pts]) => pts.length > 0);
-  const glanceTrends = seriesEntries.slice(0, 2).map(([metric, pts]) => {
-    const label = uiCfg?.checkin_scales[metric]?.label || metric;
-    const latest = pts[pts.length - 1];
-    const prev = pts.length >= 2 ? pts[pts.length - 2] : latest;
-    const bandLow = Math.max(1, latest.baseline_mu - latest.baseline_sigma);
-    const bandHigh = Math.min(5, latest.baseline_mu + latest.baseline_sigma);
-    const diff = latest.value - prev.value;
-    const direction = diff > 0 ? "up" : diff < 0 ? "down" : "steady";
-    const sentence =
-      latest.in_alarm
-        ? `${label} shifted outside your usual range recently.`
-        : `${label} is ${direction === "steady" ? "holding steady" : `moving ${direction}`} within your usual range.`;
-    return {
-      metric,
-      label,
-      band_low: bandLow,
-      band_high: bandHigh,
-      direction,
-      sentence,
-      points: pts,
-    };
-  });
+  const glanceCharts = wb?.glance_charts || [];
 
   return (
     <div className="space-y-6">
@@ -224,64 +204,16 @@ export function HomePage({ refreshSignal, onDataLoaded }: HomePageProps) {
           {chg.headline}
         </p>
 
-        {glanceTrends.length > 0 && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-            {glanceTrends.map((tr) => {
-              const vals = tr.points.map((p) => p.value).filter((v): v is number => v !== null);
-              const minV = 1;
-              const maxV = 5;
-              const pts = tr.points
-                .map((p, idx) => {
-                  if (p.value === null) return null;
-                  const x = (idx / Math.max(1, tr.points.length - 1)) * 180 + 10;
-                  const y = 44 - ((p.value - minV) / (maxV - minV)) * 34;
-                  return `${x.toFixed(1)},${y.toFixed(1)}`;
-                })
-                .filter((s): s is string => s !== null);
-              return (
-                <div key={tr.metric} className="rounded-lg border border-line bg-paper p-3 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-deep">{tr.label}</span>
-                    <StatusBadge
-                      tone={tr.direction === "up" && tr.metric === "stress" ? "amber" : "blue"}
-                      label={tr.direction}
-                      iconKind="info"
-                    />
-                  </div>
-                  <svg
-                    viewBox="0 0 200 50"
-                    className="w-full h-12"
-                    role="img"
-                    aria-label={`${tr.label} trend: ${tr.sentence}`}
-                  >
-                    <rect
-                      x={10}
-                      y={44 - ((tr.band_high - minV) / (maxV - minV)) * 34}
-                      width={180}
-                      height={Math.max(
-                        4,
-                        ((tr.band_high - tr.band_low) / (maxV - minV)) * 34
-                      )}
-                      fill="#5ED34A"
-                      fillOpacity={0.18}
-                      rx={3}
-                    />
-                    {pts.length >= 2 && (
-                      <polyline
-                        fill="none"
-                        stroke="#0B2A3A"
-                        strokeWidth={2}
-                        points={pts.join(" ")}
-                      />
-                    )}
-                    {vals.length > 0 && pts.length === 1 && (
-                      <circle cx={100} cy={25} r={3} fill="#0B2A3A" />
-                    )}
-                  </svg>
-                  <p className="text-[11px] text-[#4A606D]">{tr.sentence}</p>
-                </div>
-              );
-            })}
+        {glanceCharts.length > 0 && (
+          <div className="space-y-2 pt-1">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-[#4A606D]">
+              This week at a glance
+            </h3>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              {glanceCharts.map((gc) => (
+                <WellbeingGlanceChart key={gc.metric} chart={gc} />
+              ))}
+            </div>
           </div>
         )}
 
@@ -444,7 +376,35 @@ export function HomePage({ refreshSignal, onDataLoaded }: HomePageProps) {
             ))}
           </div>
         )}
+
+        {data.deadline_strip && (
+          <div className="mt-4">
+            <DeadlineStripChart strip={data.deadline_strip} />
+          </div>
+        )}
       </section>
+
+      {data.what_changed_timeline && data.what_changed_timeline.length > 0 && (
+        <section aria-labelledby="what-changed-heading" className="rounded-xl bg-surface border border-line p-6 space-y-3">
+          <h2 id="what-changed-heading" className="text-base font-semibold text-deep">
+            What changed and since when
+          </h2>
+          <ol className="space-y-2">
+            {data.what_changed_timeline.map((item, idx) => (
+              <li
+                key={`${item.date_label}-${idx}`}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-paper px-3.5 py-2.5 text-xs"
+              >
+                <div className="space-y-0.5">
+                  <div className="font-semibold text-deep">{item.title}</div>
+                  <div className="text-[#4A606D]">{item.source}</div>
+                </div>
+                <span className="font-medium text-deep tabular-nums">{item.date_label}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
     </div>
   );
 }

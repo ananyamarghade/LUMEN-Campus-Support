@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Clock } from "lucide-react";
 import { api } from "../api";
+import { CheckInCalendar } from "../components/CheckInCalendar";
 import { ErrorStateCard } from "../components/ErrorStateCard";
 import { SignalBandChart } from "../components/SignalBandChart";
 import { PageSkeleton } from "../components/Skeletons";
@@ -93,7 +94,11 @@ export function ProgressPage({ refreshSignal }: ProgressPageProps) {
                   </div>
                   {act.trend_points && act.trend_points.length > 0 && (
                     <SignalBandChart
-                      title={`${act.course_name || "Course"} (${sigName.replace("_", " ")})`}
+                      title={act.chart_meta?.title || "Your trend since you did this"}
+                      caption={act.chart_meta?.caption}
+                      infoText={act.chart_meta?.info}
+                      unitLabel={act.chart_meta?.unit_label}
+                      actionMarkerLabel={act.action_marker_label}
                       signalName={sigName}
                       points={act.trend_points}
                       onsetAt={null}
@@ -156,6 +161,13 @@ export function ProgressPage({ refreshSignal }: ProgressPageProps) {
             ))}
           </ol>
         )}
+      </section>
+
+      <section aria-labelledby="checkin-cal-heading" className="rounded-xl bg-surface border border-line p-6 space-y-3">
+        <h2 id="checkin-cal-heading" className="text-base font-semibold text-deep">
+          Weekly Check-In Direction History
+        </h2>
+        <CheckInCalendar weeks={data.checkin_calendar || []} />
       </section>
     </div>
   );

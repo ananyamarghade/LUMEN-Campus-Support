@@ -4,64 +4,64 @@ patterns:
     key: subject_difficulty
     label: Subject difficulty
     scope: course
-    summary_template: "Recent marks in {course_name} shifted below your usual range, consistent with concept-specific difficulty in that course."
+    summary_template: "Marks in {course_name} dropped below your usual range, consistent with hard topics in that class."
     required:
       - key: score_drop_in_course
         weight: 1.0
-        label: Persistent score shift in this course
+        label: Lower marks in this course
     support:
       - key: still_on_time
         weight: 0.35
-        label: Submissions remain on time relative to your usual timing
+        label: Work still turns in on time
       - key: still_active
         weight: 0.35
-        label: Weekly course engagement remains inside your usual band
+        label: Weekly course visits fit your usual range
       - key: other_courses_stable
         weight: 0.30
-        label: Other enrolled courses remain inside your usual range
+        label: Other classes stay inside your usual range
     contra:
       - key: attendance_alarm_in_course
         weight: 0.50
-        label: Attendance dropped below your usual band in this course
+        label: Class attendance dropped in this course
   P2:
     code: P2
     key: workload_collision
     label: Workload collision
     scope: student
-    summary_template: "Multiple deadlines clustered together above your usual weekly load, consistent with temporary workload collision."
+    summary_template: "Due dates stacked above your usual load, consistent with a busy-week clash."
     required:
       - key: multi_course_lateness_or_score_alarm
         weight: 1.0
-        label: Submission timing or mark shifts across two or more courses
+        label: Timing or mark shifts in two or more classes
     support:
       - key: load_above_median_at_onset
         weight: 0.55
-        label: Weekly assessment weight rose above your personal median at onset
+        label: Weekly task load rose above your median at start
       - key: lateness_onset_near_load_rise
         weight: 0.45
-        label: Timing shift began within one week of the load rise
+        label: Late work began within one week of the load rise
     contra:
       - key: lateness_persists_after_load_normalises
         weight: 0.65
-        label: Late submissions continued two or more weeks after weekly load returned to normal
+        label: Late work kept going two weeks after load eased
   P3:
     code: P3
     key: disengagement_drift
     label: Disengagement drift
     scope: student
-    summary_template: "Course activity declined gradually from your usual range, consistent with emerging disengagement drift."
+    summary_template: "Course visits dipped slowly from your usual range, consistent with drifting away from class."
     required:
       - key: activity_or_attendance_drift
         weight: 1.0
-        label: Activity or attendance shifted below your usual range
+        label: Visits or attendance dipped below your usual range
     support:
       - key: gradual_ramp
         weight: 0.55
-        label: Engagement declined gradually across consecutive weeks
+        label: Visits eased down week by week
       - key: attendance_alarm_present
         weight: 0.45
-        label: Attendance fell below your usual range
+        label: Attendance dipped below your usual range
     contra:
       - key: high_load_at_onset
         weight: 0.55
-        label: Onset coincided with an unusually heavy deadline week
+        label: Start lined up with a heavy deadline week

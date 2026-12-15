@@ -114,7 +114,7 @@ def build_capsule_snapshot(
             .order_by(SignalObservation.observed_at.asc())
             .all()
         )
-        ref_now = parse_iso(all_obs[-1].observed_at) if all_obs else parse_iso("2026-12-07T10:00:00Z")
+        ref_now = parse_iso(all_obs[-1].observed_at) if all_obs else datetime.now(timezone.utc)
         assessments = (
             db.query(Assessment)
             .filter(Assessment.student_id == student_id)

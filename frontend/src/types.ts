@@ -37,6 +37,38 @@ export interface DeadlineItem {
   load_level: "elevated" | "normal";
 }
 
+export interface ChartMeta {
+  title: string;
+  caption: string;
+  info: string;
+  unit_label: string;
+  onset_label: string | null;
+}
+
+export interface DeadlineStripItem {
+  assessment_id: string;
+  course_name: string;
+  title: string;
+  due_label: string;
+  weight_pct: number;
+  week_load_pct: number;
+  elevated: boolean;
+}
+
+export interface DeadlineStripData {
+  title: string;
+  caption: string;
+  info: string;
+  median_load_pct: number;
+  items: DeadlineStripItem[];
+}
+
+export interface TimelineChangeItem {
+  date_label: string;
+  title: string;
+  source: string;
+}
+
 export interface HomePayload {
   student: StudentProfile;
   important_change: {
@@ -54,6 +86,8 @@ export interface HomePayload {
   pass_mark_notes: PassMarkNote[];
   open_question: OpenQuestion | null;
   next_deadlines: DeadlineItem[];
+  deadline_strip?: DeadlineStripData;
+  what_changed_timeline?: TimelineChangeItem[];
   last_synced_at: string | null;
   connected_sources_count: number;
 }
@@ -82,6 +116,16 @@ export interface CourseSignalData {
   band_high: number | null;
   in_alarm: boolean;
   onset_at: string | null;
+  chart_meta?: ChartMeta;
+}
+
+export interface CourseStandingData {
+  completed_weight_pct: number;
+  remaining_weight_pct: number;
+  weighted_standing_pct: number;
+  caption: string;
+  info: string;
+  items: { title: string; weight_pct: number; score_pct: number | null }[];
 }
 
 export interface CourseCard {
@@ -90,6 +134,7 @@ export interface CourseCard {
   name: string;
   instructor: string;
   signals: Record<"score_ratio" | "lateness_h" | "activity_log" | "attendance_rate", CourseSignalData>;
+  standing?: CourseStandingData;
 }
 
 export interface EvidenceItem {
@@ -177,6 +222,7 @@ export interface AcademicHealthPayload {
   load_index: {
     median_load_pct: number;
     points: SignalPoint[];
+    chart_meta?: ChartMeta;
   };
   finding: FindingDetail | null;
   runway: RunwayData | null;
@@ -203,6 +249,8 @@ export interface ActionItemData {
   created_at: string | null;
   trend_signal?: string;
   trend_points?: SignalPoint[];
+  action_marker_label?: string | null;
+  chart_meta?: ChartMeta;
 }
 
 export interface CapsuleAccessEntry {
@@ -237,10 +285,18 @@ export interface ActionPlanPayload {
   capsules: CapsuleRecord[];
 }
 
+export interface CheckinCalendarItem {
+  week_label: string;
+  week_start: string;
+  submitted: boolean;
+  direction: string;
+}
+
 export interface ProgressPayload {
   completed_actions: ActionItemData[];
   resolved_findings: FindingDetail[];
   episode_timeline: { timestamp: string; kind: string; title: string }[];
+  checkin_calendar?: CheckinCalendarItem[];
 }
 
 export interface SyncRunData {
@@ -385,6 +441,28 @@ export interface UiConfigPayload {
   helpline_notice: string;
 }
 
+export interface GlanceChartPoint {
+  week_label: string;
+  week_start: string;
+  value: number | null;
+  band_low: number;
+  band_high: number;
+  is_onset: boolean;
+}
+
+export interface GlanceChartData {
+  metric: string;
+  label: string;
+  direction: string;
+  title: string;
+  caption: string;
+  info: string;
+  unit_label: string;
+  band_low: number;
+  band_high: number;
+  points: GlanceChartPoint[];
+}
+
 export interface WellbeingHomePayload {
   adaptive_form: AdaptiveFormSpec;
   what_we_noticed: {
@@ -419,6 +497,7 @@ export interface WellbeingHomePayload {
   officer_reviews?: OfficerReviewNotice[];
   urgent_requests?: UrgentRequestRecord[];
   series?: Record<string, { week_start: string; value: number; baseline_mu: number; baseline_sigma: number; in_alarm: boolean }[]>;
+  glance_charts?: GlanceChartData[];
   recent_checkins: WellbeingCheckinRow[];
   helpline_notice: string;
 }

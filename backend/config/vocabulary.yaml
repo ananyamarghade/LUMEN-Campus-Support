@@ -64,23 +64,23 @@ capsule_sections:
 consent_scopes:
   - scope: "checkins"
     label: "Store my weekly check-ins"
-    description: "Keep weekly check-in answers and encrypted private notes for personal trend comparison. Turning off deletes stored check-ins."
+    description: "Keep weekly check-ins and private notes for your own trend chart. Turning off deletes them."
     default_on: true
   - scope: "support_request_sharing"
     label: "Share request wait times for help friction checks"
-    description: "Use request response and redirect dates to notice slow or repeated routing. Turning off deletes request tracking copies."
+    description: "Use reply and transfer dates to spot slow queues. Turning off removes tracking copies."
     default_on: true
   - scope: "capsule_sharing"
     label: "Allow Context Capsule sharing links"
-    description: "Let you create expiring summaries or attach ticked sections to requests. Turning off revokes active links."
+    description: "Let you make expiring links or attach ticked parts to requests. Turning off revokes active links."
     default_on: true
   - scope: "officer_review"
     label: "Let a support officer review sharp changes in my academic pattern"
-    description: "Off by default. Lets a support officer view academic evidence without seeing check-in answers."
+    description: "Off by default. Lets an officer view class trends without seeing check-in answers."
     default_on: false
   - scope: "staff_contact_suggestion"
     label: "Include campus desk contact links in suggestions"
-    description: "Off by default. Controls whether campus desk contact suggestions appear alongside personal steps."
+    description: "Off by default. Lets desk contact tips appear next to self-guided steps."
     default_on: false
 
 integration_scopes:
@@ -124,13 +124,13 @@ closure_options:
 tour_steps:
   - step: 1
     title: "What LUMEN shows"
-    body: "LUMEN compares your recent coursework and check-ins only against your own usual range. It never compares you with other students."
+    body: "LUMEN checks your work and check-ins against your own usual range. It never compares you with peers."
   - step: 2
     title: "What you control"
-    body: "You choose what to share, which sections go into a Context Capsule, and when to turn off any permission scope."
+    body: "You pick what goes in a Context Capsule. You can turn off any sharing scope at any time."
   - step: 3
     title: "How to get help"
-    body: "You can request a campus desk when you want help, or open Need to talk to someone now at any time."
+    body: "You can message a campus desk at any time. Or open Need to talk to someone now."
 
 allowed_sources:
   - "Demo history"

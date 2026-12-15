@@ -9,6 +9,7 @@ from backend.app.config_loader import (
     load_engine_config,
     load_patterns_config,
     load_questions_config,
+    load_templates_config,
 )
 from backend.app.models import Course, Finding, QuestionResponse
 
@@ -516,6 +517,7 @@ def detect_and_update_findings(
 
     now = datetime.now(timezone.utc)
     if not all_cids or not enough_obs:
+        msgs = load_templates_config().get("student_messages", {})
         f = _upsert_finding(
             db,
             student_id=student_id,
@@ -527,11 +529,11 @@ def detect_and_update_findings(
             strength_label="weak",
             margin=0.0,
             onset_at=None,
-            summary_text="Gathering initial coursework records from your connected courses. Three records per measure are needed before comparing against your usual range.",
+            summary_text=str(msgs.get("insufficient_evidence_summary", "")),
             scores={},
             evidence_ledger={"support": [], "counter_evidence": [], "pass_mark_notes": pass_mark_notes},
             rivals=[],
-            what_would_change_this=["Additional graded assessments or weekly activity updates will establish your usual range."],
+            what_would_change_this=[str(msgs.get("insufficient_evidence_hint", ""))],
             now=now,
         )
         return [f], pass_mark_notes, None
@@ -545,12 +547,15 @@ def detect_and_update_findings(
                 active_alarms.append((cid, sig, pt))
 
     if not active_alarms:
+        msgs = load_templates_config().get("student_messages", {})
         sub_count = sum(len(series_map.get((cid, "lateness_h"), [])) for cid in all_cids)
         recent_n = min(6, sub_count)
         summary = (
-            f"Your last {recent_n} submissions are inside your usual range."
+            str(msgs.get("healthy_recent_submissions", "Your last {recent_n} submissions are inside your usual range.")).format(
+                recent_n=recent_n
+            )
             if recent_n > 0
-            else "Your coursework records are inside your usual range."
+            else str(msgs.get("healthy_coursework_steady", "Your coursework records are inside your usual range."))
         )
         f = _upsert_finding(
             db,

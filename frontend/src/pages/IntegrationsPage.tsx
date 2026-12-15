@@ -202,14 +202,14 @@ export function IntegrationsPage({ refreshSignal, liveSyncBanner }: Integrations
           </div>
         ) : (
           data.integrations.map((src) => (
-            <div key={src.id} className="rounded-xl bg-surface border border-line p-5 space-y-4">
+            <div key={src.id} className="rounded-xl bg-surface border border-line p-5 space-y-4 min-w-0">
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
+                <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <h3 className="text-base font-semibold text-deep">{src.display_name}</h3>
                     <StatusBadge tone="green" label={src.status} iconKind="check" />
                   </div>
-                  <div className="text-xs text-[#4A606D] mt-1">
+                  <div className="text-xs text-[#4A606D] mt-1 break-words">
                     Provider: {src.provider} · Scopes: {src.scopes.join(", ")}
                   </div>
                   <div className="text-xs text-[#4A606D] mt-0.5">
@@ -335,7 +335,7 @@ export function IntegrationsPage({ refreshSignal, liveSyncBanner }: Integrations
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <div className="space-y-4">
+          <div className="space-y-4 min-w-0">
             <div>
               <div className="text-xs font-semibold text-deep mb-2">1. Consent Scopes (Data Minimisation)</div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -440,12 +440,16 @@ export function IntegrationsPage({ refreshSignal, liveSyncBanner }: Integrations
             </button>
           </div>
 
-          <div className="rounded-lg border border-line bg-paper p-4 space-y-2">
+          <div className="rounded-lg border border-line bg-paper p-4 space-y-2 min-w-0">
             <div className="text-xs font-semibold uppercase tracking-wider text-[#4A606D]">
               2. Field Mapping Preview (Applied Before First Sync)
             </div>
             {activeMapping && (
-              <div className="space-y-2 max-h-72 overflow-y-auto pr-1 text-xs">
+              <div
+                tabIndex={0}
+                aria-label="Field mapping preview"
+                className="space-y-2 max-h-72 overflow-y-auto pr-1 text-xs focus:outline-none focus:ring-2 focus:ring-deep rounded"
+              >
                 {Object.entries(activeMapping.mappings).map(([eventType, spec]) => (
                   <div key={eventType} className="rounded-md bg-surface border border-line p-2.5">
                     <div className="font-semibold text-deep">{eventType}</div>

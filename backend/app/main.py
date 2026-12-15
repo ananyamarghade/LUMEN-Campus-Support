@@ -273,8 +273,16 @@ def create_app() -> FastAPI:
         return build_action_plan_payload(db, student)
 
     @app.get("/v1/progress")
-    def get_progress(student: Student = Depends(require_student), db: Session = Depends(get_db)) -> dict[str, Any]:
-        return build_progress_payload(db, student)
+    def get_progress(
+        student: Student = Depends(require_student),
+        db: Session = Depends(get_db),
+        wb_db: Session = Depends(get_wellbeing_db),
+    ) -> dict[str, Any]:
+        from backend.app.wellbeing.service import build_checkin_calendar
+
+        payload = build_progress_payload(db, student)
+        payload["checkin_calendar"] = build_checkin_calendar(wb_db, student.id)
+        return payload
 
     @app.get("/v1/findings/{finding_id}")
     def get_finding(

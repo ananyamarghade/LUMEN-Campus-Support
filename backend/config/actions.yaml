@@ -8,8 +8,8 @@ actions:
     target_signals:
       - score_ratio
     title_template: "Rework {topic_tags_text} problems in {course_name}"
-    body_template: "Spend 45 minutes reworking graded steps in {topic_tags_text} before {next_assessment_title} on {next_deadline_date}. Recent scores moved from your usual {baseline_pct}% to {recent_pct}%."
-    why_template: "Submissions in {course_name} are still arriving on time, so targeted topic practice fits better than schedule restructuring."
+    body_template: "Spend 45 minutes reviewing {topic_tags_text} before {next_assessment_title} on {next_deadline_date}. Recent marks moved from {baseline_pct}% to {recent_pct}%."
+    why_template: "Your work in {course_name} still arrives on time. Short topic practice works best right now."
 
   - id: ACT_P1_OFFICE_HOURS
     pattern: P1
@@ -19,9 +19,9 @@ actions:
       min_effort_fit: true
     target_signals:
       - score_ratio
-    title_template: "Bring 2 worked questions to {instructor_name}'s office hours"
-    body_template: "Book a 20-minute slot with {instructor_name} for {course_name} before {next_deadline_date} and bring two specific steps from {topic_tags_text} where marks differed from your usual {baseline_pct}%."
-    why_template: "Direct feedback on {topic_tags_text} clears concept gaps faster than repeating unassigned practice."
+    title_template: "Bring 2 worked steps to {instructor_name}'s office hours"
+    body_template: "Meet {instructor_name} for 20 minutes before {next_deadline_date}. Bring two steps from {topic_tags_text} where marks moved below {baseline_pct}%."
+    why_template: "Direct feedback on {topic_tags_text} clears small gaps faster than solo drills."
 
   - id: ACT_P1_PEER_TUTORING
     pattern: P1
@@ -31,8 +31,8 @@ actions:
     target_signals:
       - score_ratio
     title_template: "Use the {course_name} worked-example clinic"
-    body_template: "Walk through two past problem sets on {topic_tags_text} at the department clinic ahead of {next_assessment_title} ({next_deadline_date})."
-    why_template: "A structured walkthrough builds step-by-step accuracy back toward your usual {baseline_pct}% range."
+    body_template: "Work through two old sets on {topic_tags_text} at the help clinic before {next_deadline_date}."
+    why_template: "Step-by-step practice helps lift marks back toward your usual {baseline_pct}% range."
 
   - id: ACT_P2_DEADLINE_SEQUENCE
     pattern: P2
@@ -41,9 +41,9 @@ actions:
     preconditions: {}
     target_signals:
       - lateness_h
-    title_template: "Sequence the next 14 days by weight and due date"
-    body_template: "Follow an earliest-deadline, weight-aware order across your upcoming tasks: {sequence_summary}. Starting the heaviest item early helps shift timing back toward your usual {baseline_timing}."
-    why_template: "Your timing shifted only when weekly assessment weight rose to {peak_load_pct}% above your usual {median_load_pct}%."
+    title_template: "Order the next 14 days by weight and due date"
+    body_template: "Work through your tasks in order: {sequence_summary}. Starting the top weight early helps restore your usual {baseline_timing}."
+    why_template: "Timing shifted only when weekly task load hit {peak_load_pct}% above your usual {median_load_pct}%."
 
   - id: ACT_P2_SCOPE_SPLIT
     pattern: P2
@@ -53,9 +53,9 @@ actions:
     target_signals:
       - lateness_h
       - score_ratio
-    title_template: "Split {next_assessment_title} into two 30-minute milestones"
-    body_template: "Draft an outline for {next_assessment_title} ({next_weight_pct}% weight, due {next_deadline_date}) four days ahead of submission using the campus time-blocking guide."
-    why_template: "Breaking high-weight work into early milestones reduces last-day overlap across courses."
+    title_template: "Split {next_assessment_title} into two short steps"
+    body_template: "Draft an outline for {next_assessment_title} ({next_weight_pct}% weight, due {next_deadline_date}) four days early."
+    why_template: "Small early chunks cut down last-day rush across busy courses."
 
   - id: ACT_P2_EXTENSION_CHECK
     pattern: P2
@@ -64,9 +64,9 @@ actions:
     preconditions: {}
     target_signals:
       - lateness_h
-    title_template: "Confirm deadline spacing with your academic adviser"
-    body_template: "Share your upcoming 14-day schedule ({sequence_summary}) with an adviser to review spacing options when multiple weights overlap."
-    why_template: "Early coordination keeps clustered deadlines from spilling into subsequent assessments."
+    title_template: "Review deadline dates with your adviser"
+    body_template: "Share your 14-day task list ({sequence_summary}) with an adviser. Ask about spacing options when weights stack up."
+    why_template: "Early planning stops busy weeks from crowding your next tasks."
 
   - id: ACT_P3_MICRO_RESTART
     pattern: P3
@@ -76,9 +76,9 @@ actions:
     target_signals:
       - activity_log
       - attendance_rate
-    title_template: "Schedule two 25-minute check-in blocks in {course_name}"
-    body_template: "Open the {course_name} module notes for two short 25-minute sessions before {next_deadline_date} to rebuild steady weekly momentum from {recent_activity} events toward your usual {baseline_activity}."
-    why_template: "Small, bounded sessions restart weekly engagement without requiring a large upfront block."
+    title_template: "Plan two 25-minute blocks in {course_name}"
+    body_template: "Read {course_name} notes for two 25-minute blocks before {next_deadline_date}. Move from {recent_activity} opens toward your usual {baseline_activity}."
+    why_template: "Short blocks help restart steady habits without needing a big time slot."
 
   - id: ACT_P3_STUDY_GROUP
     pattern: P3
@@ -88,9 +88,9 @@ actions:
     target_signals:
       - activity_log
       - attendance_rate
-    title_template: "Join a weekly study check-in for {course_name}"
-    body_template: "Attend one structured study session for {course_name} this week ahead of {next_assessment_title} on {next_deadline_date}."
-    why_template: "A fixed weekly anchor supports consistent attendance and course participation."
+    title_template: "Join a weekly study group for {course_name}"
+    body_template: "Join one group study slot for {course_name} before {next_assessment_title} on {next_deadline_date}."
+    why_template: "A set weekly time supports steady class attendance and focus."
 
   - id: ACT_P3_COUNSELLING_ADVISOR
     pattern: P3
@@ -101,9 +101,9 @@ actions:
     target_signals:
       - activity_log
       - attendance_rate
-    title_template: "Meet with your academic adviser or student support team"
-    body_template: "Bring a short Context Capsule to a 30-minute check-in with an adviser or campus counselling support to plan sustainable pacing for {course_name}."
-    why_template: "Sustained engagement shifts over three or more weeks respond best to direct human support."
+    title_template: "Talk with your adviser or student desk"
+    body_template: "Bring a short Context Capsule to a 30-minute chat. Plan steady pacing for {course_name} together."
+    why_template: "Shifts that last three or more weeks respond best to direct human help."
 
   - id: ACT_HUMAN_ESCALATION
     pattern: ESCALATION
@@ -116,9 +116,9 @@ actions:
       - lateness_h
       - activity_log
       - attendance_rate
-    title_template: "Schedule a check-in with your adviser or instructor"
-    body_template: "Two recent steps in {course_name} showed little change yet. Share a Context Capsule with your adviser or {instructor_name} so you start the conversation with full context."
-    why_template: "Human review helps uncover factors that course logs alone do not show."
+    title_template: "Set up a chat with your adviser or teacher"
+    body_template: "Two steps in {course_name} showed flat trends so far. Share a Context Capsule with your adviser or {instructor_name}."
+    why_template: "A short talk helps spot factors that course logs miss."
 
   - id: ACT_PASS_MARK_NOTE
     pattern: PASS_MARK_NOTE
@@ -127,9 +127,9 @@ actions:
     preconditions: {}
     target_signals:
       - score_ratio
-    title_template: "Review foundational concepts in {course_name}"
-    body_template: "Your marks in {course_name} have been steady around {baseline_pct}%, which sits near the {pass_mark_pct}% course pass mark. A 35-minute clinic review on {topic_tags_text} before {next_deadline_date} adds margin."
-    why_template: "Low-priority check: marks are consistent with your usual range, while staying close to the course pass mark."
+    title_template: "Check core skills in {course_name}"
+    body_template: "Marks in {course_name} sit near {baseline_pct}%, close to the {pass_mark_pct}% pass mark. A 35-minute clinic on {topic_tags_text} before {next_deadline_date} helps."
+    why_template: "Low-priority check: marks fit your usual range, while sitting near the pass mark."
 
   - id: ACT_W3_FOLLOWUP_DESK
     pattern: W3
@@ -138,8 +138,8 @@ actions:
     preconditions: {}
     target_signals: []
     title_template: "Your request has been open {days_open} days: follow up with {desk_department}"
-    body_template: "Send a 48-hour follow-up on your open {desk_department} request and attach a Context Capsule with only the sections you want to share."
-    why_template: "Your request has waited {days_open} days without a reply or moved across desks; a structured follow-up keeps your context in one place."
+    body_template: "Send a 48-hour nudge on your {desk_department} request. Attach a Context Capsule with only what you choose."
+    why_template: "Your request waited {days_open} days or moved desks. A quick nudge keeps your note in front of staff."
 
   - id: ACT_W1_STRAIN_PAUSE
     pattern: W1
@@ -147,9 +147,9 @@ actions:
     effort_minutes: 25
     preconditions: {}
     target_signals: []
-    title_template: "Explore {routed_desk} options for building strain"
-    body_template: "Review {routed_desk} hours and open a support request or schedule one bounded rest block ahead of {next_deadline_date}."
-    why_template: "Reported stress and overwhelm rose together over consecutive check-ins; small pacing adjustments fit better than adding extra tasks."
+    title_template: "Check {routed_desk} times for rising strain"
+    body_template: "View {routed_desk} hours and send a quick request. Or plan one quiet rest block before {next_deadline_date}."
+    why_template: "Stress and load rose together over recent check-ins. Pacing down works better than adding more tasks."
 
   - id: ACT_W2_ROUTINE_ANCHOR
     pattern: W2
@@ -157,6 +157,6 @@ actions:
     effort_minutes: 20
     preconditions: {}
     target_signals: []
-    title_template: "Re-anchor one weekly routine or connection block"
-    body_template: "Choose one low-effort routine anchor this week or connect with {routed_desk} from the Campus Resource Finder."
-    why_template: "Reported connection and daily routine moved below your usual range over consecutive check-ins."
+    title_template: "Pick one small daily routine or social slot"
+    body_template: "Choose one small daily anchor this week. Or reach out to {routed_desk} from the campus list."
+    why_template: "Ties and daily habits dipped under your usual range over recent checks."

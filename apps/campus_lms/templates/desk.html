@@ -102,8 +102,11 @@
               <strong>{{ req.department }}</strong><br />
               Owner: {{ req.assignee or "Unassigned" }}<br />
               Redirects: {{ req.redirected_count }}<br />
-              {% if req.days_open is not none %}
+              {% if req.days_open is defined and req.days_open is not none %}
               Wait: <strong>{{ req.days_open }}d</strong>
+              <div style="height:6px;background:#E9EFEC;border-radius:4px;margin-top:4px;max-width:110px;overflow:hidden;">
+                <div style="height:6px;background:{{ '#B7791F' if req.exceeded_typical else '#2B6CB0' }};width:{{ [(req.days_open | float) * 10, 100] | min | round(1) }}%;"></div>
+              </div>
               {% endif %}
             </td>
             <td>

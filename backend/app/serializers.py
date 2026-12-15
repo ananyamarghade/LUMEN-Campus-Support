@@ -1,11 +1,12 @@
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import numpy as np
 from sqlalchemy.orm import Session
 
 from backend.app.config_loader import load_engine_config, load_patterns_config
+from backend.app.engine.capsule import ALLOWED_SECTIONS
 from backend.app.engine.detector import _select_question, strength_from_score
 from backend.app.engine.recommendations import build_p2_two_week_plan
 from backend.app.engine.runway import compute_recovery_runway
@@ -13,6 +14,7 @@ from backend.app.engine.signals import parse_iso, week_index_for_dt
 from backend.app.models import (
     ActionItem,
     Assessment,
+    CanonicalEvent,
     CapsuleAccessLog,
     ContextCapsule,
     Course,
@@ -24,6 +26,77 @@ from backend.app.models import (
     Student,
     SyncRun,
 )
+from backend.app.wellbeing.config import load_templates_config
+
+
+def _chart_meta(
+    sig_name: str,
+    points: list[dict[str, Any]],
+    onset_at: str | None,
+    cname: str,
+) -> dict[str, Any]:
+    charts_tpl = load_templates_config().get("charts") or {}
+    onset_lbl = parse_iso(onset_at).strftime("%b %d") if onset_at else ""
+    has_alarm = bool(points and any(p.get("in_alarm") for p in points[-2:]))
+    if sig_name == "score_ratio":
+        title = (
+            str(charts_tpl.get("score_title_down", "Marks dipped since {onset_label}")).format(onset_label=onset_lbl or "recently")
+            if (has_alarm and onset_lbl)
+            else str(charts_tpl.get("score_title_up", "Marks stayed near your usual range"))
+        )
+        return {
+            "title": f"{cname}: {title}" if cname else title,
+            "caption": str(charts_tpl.get("score_caption", "")),
+            "info": str(charts_tpl.get("score_info", "")),
+            "unit_label": "% marks",
+            "onset_label": onset_lbl or None,
+        }
+    if sig_name == "lateness_h":
+        title = (
+            str(charts_tpl.get("lateness_title_late", "Work came in late since {onset_label}")).format(onset_label=onset_lbl or "recently")
+            if (has_alarm and onset_lbl)
+            else str(charts_tpl.get("lateness_title_steady", "You turned work in near your usual time"))
+        )
+        return {
+            "title": f"{cname}: {title}" if cname else title,
+            "caption": str(charts_tpl.get("lateness_caption", "")),
+            "info": str(charts_tpl.get("lateness_info", "")),
+            "unit_label": "hours",
+            "onset_label": onset_lbl or None,
+        }
+    if sig_name == "activity_log":
+        title = (
+            str(charts_tpl.get("activity_title_down", "Activity dipped since {onset_label}")).format(onset_label=onset_lbl or "recently")
+            if (has_alarm and onset_lbl)
+            else str(charts_tpl.get("activity_title_steady", "Course activity stayed inside your usual range"))
+        )
+        return {
+            "title": f"{cname}: {title}" if cname else title,
+            "caption": str(charts_tpl.get("activity_caption", "")),
+            "info": str(charts_tpl.get("activity_info", "")),
+            "unit_label": "activity log",
+            "onset_label": onset_lbl or None,
+        }
+    if sig_name == "attendance_rate":
+        title = (
+            str(charts_tpl.get("attendance_title_down", "Attendance dipped since {onset_label}")).format(onset_label=onset_lbl or "recently")
+            if (has_alarm and onset_lbl)
+            else str(charts_tpl.get("attendance_title_steady", "Class attendance stayed steady"))
+        )
+        return {
+            "title": f"{cname}: {title}" if cname else title,
+            "caption": str(charts_tpl.get("attendance_caption", "")),
+            "info": str(charts_tpl.get("attendance_info", "")),
+            "unit_label": "% present",
+            "onset_label": onset_lbl or None,
+        }
+    return {
+        "title": str(charts_tpl.get("load_index_title", "Upcoming tasks and weekly course weight")),
+        "caption": str(charts_tpl.get("load_index_caption", "")),
+        "info": str(charts_tpl.get("load_index_info", "")),
+        "unit_label": "% weight",
+        "onset_label": None,
+    }
 
 
 def _group_signals(obs_rows: list[SignalObservation]) -> dict[tuple[str, str], list[dict[str, Any]]]:
@@ -190,6 +263,52 @@ def build_home_payload(db: Session, student: Student) -> dict[str, Any]:
             }
         )
 
+    charts_tpl = load_templates_config().get("charts") or {}
+    cutoff_14d = ref_now + timedelta(days=14)
+    strip_items = []
+    for a in upcoming_all:
+        due_dt = parse_iso(a.due_at)
+        if due_dt > cutoff_14d:
+            continue
+        wk = week_index_for_dt(due_dt)
+        wk_load = weekly_weights.get(wk, float(a.weight_pct))
+        elevated = bool(median_load > 0 and wk_load >= median_load * 1.5)
+        strip_items.append(
+            {
+                "assessment_id": a.assessment_id,
+                "course_name": course_names.get(a.course_id, a.course_id),
+                "title": a.title,
+                "due_label": due_dt.strftime("%b %d"),
+                "weight_pct": round(float(a.weight_pct), 1),
+                "week_load_pct": round(wk_load, 1),
+                "elevated": elevated,
+            }
+        )
+    deadline_strip = {
+        "title": str(charts_tpl.get("deadline_strip_title", "Next 14 days of task weights")),
+        "caption": str(charts_tpl.get("deadline_strip_caption", "")),
+        "info": str(charts_tpl.get("deadline_strip_info", "")),
+        "median_load_pct": round(median_load, 1),
+        "items": strip_items,
+    }
+
+    what_changed_timeline: list[dict[str, Any]] = []
+    seen_tl: set[tuple[str, str]] = set()
+    for o in obs_rows:
+        if o.in_alarm and o.onset_at:
+            cname = course_names.get(o.course_id, o.course_id)
+            lbl = parse_iso(o.onset_at).strftime("%b %d")
+            key = (o.course_id, o.signal_name)
+            if key not in seen_tl:
+                seen_tl.add(key)
+                what_changed_timeline.append(
+                    {
+                        "date_label": lbl,
+                        "title": f"Change started in {cname}",
+                        "source": "Campus LMS",
+                    }
+                )
+
     integrations = (
         db.query(IntegrationSource)
         .filter(IntegrationSource.student_id == student.id)
@@ -244,6 +363,8 @@ def build_home_payload(db: Session, student: Student) -> dict[str, Any]:
         "pass_mark_notes": pass_mark_notes,
         "open_question": open_question,
         "next_deadlines": next_deadlines,
+        "deadline_strip": deadline_strip,
+        "what_changed_timeline": what_changed_timeline,
         "last_synced_at": last_synced,
         "connected_sources_count": len(integrations),
     }
@@ -259,12 +380,31 @@ def build_academic_health_payload(db: Session, student: Student) -> dict[str, An
     )
     grouped = _group_signals(obs_rows)
 
+    assessments_all = (
+        db.query(Assessment)
+        .filter(Assessment.student_id == student.id)
+        .order_by(Assessment.due_at.asc())
+        .all()
+    )
+    score_events = (
+        db.query(CanonicalEvent)
+        .filter(CanonicalEvent.student_id == student.id, CanonicalEvent.event_type == "score_posted")
+        .all()
+    )
+    graded_pct_map: dict[str, float] = {}
+    for ev in score_events:
+        p = json.loads(ev.payload_json)
+        if float(p.get("max_score", 0)) > 0:
+            graded_pct_map[str(p["assessment_id"])] = round(float(p["score"]) / float(p["max_score"]) * 100.0, 1)
+
+    charts_tpl = load_templates_config().get("charts") or {}
     course_cards = []
     for c in courses:
         sig_dict: dict[str, Any] = {}
         for sig_name in ("score_ratio", "lateness_h", "activity_log", "attendance_rate"):
             pts = grouped.get((c.course_id, sig_name), [])
             latest = pts[-1] if pts else None
+            onset_at = latest["onset_at"] if latest else None
             sig_dict[sig_name] = {
                 "points": pts,
                 "latest_value": latest["value"] if latest else None,
@@ -273,8 +413,30 @@ def build_academic_health_payload(db: Session, student: Student) -> dict[str, An
                 "band_low": latest["band_low"] if latest else None,
                 "band_high": latest["band_high"] if latest else None,
                 "in_alarm": latest["in_alarm"] if latest else False,
-                "onset_at": latest["onset_at"] if latest else None,
+                "onset_at": onset_at,
+                "chart_meta": _chart_meta(sig_name, pts, onset_at, c.name),
             }
+        c_assess = [a for a in assessments_all if a.course_id == c.course_id]
+        comp_w = 0.0
+        w_sum = 0.0
+        total_w = 0.0
+        st_items = []
+        for a in c_assess:
+            w = float(a.weight_pct)
+            total_w += w
+            sc = graded_pct_map.get(a.assessment_id)
+            if sc is not None:
+                comp_w += w
+                w_sum += (sc / 100.0) * w
+            st_items.append({"title": a.title, "weight_pct": round(w, 1), "score_pct": sc})
+        standing = {
+            "completed_weight_pct": round(comp_w, 1),
+            "remaining_weight_pct": round(max(0.0, total_w - comp_w), 1),
+            "weighted_standing_pct": round((w_sum / comp_w) * 100.0, 1) if comp_w > 0 else 0.0,
+            "caption": str(charts_tpl.get("standing_caption", "")),
+            "info": str(charts_tpl.get("standing_info", "")),
+            "items": st_items,
+        }
         course_cards.append(
             {
                 "course_id": c.course_id,
@@ -282,6 +444,7 @@ def build_academic_health_payload(db: Session, student: Student) -> dict[str, An
                 "name": c.name,
                 "instructor": c.instructor,
                 "signals": sig_dict,
+                "standing": standing,
             }
         )
 
@@ -298,7 +461,11 @@ def build_academic_health_payload(db: Session, student: Student) -> dict[str, An
 
     return {
         "courses": course_cards,
-        "load_index": {"median_load_pct": med_load, "points": load_pts},
+        "load_index": {
+            "median_load_pct": med_load,
+            "points": load_pts,
+            "chart_meta": _chart_meta("load_index", load_pts, None, ""),
+        },
         "finding": f_serialized,
         "runway": runway,
     }
@@ -443,6 +610,18 @@ def build_progress_payload(db: Session, student: Student) -> dict[str, Any]:
         item_dict = serialize_action(a, courses)
         item_dict["trend_signal"] = sig
         item_dict["trend_points"] = pts
+        completed_dt = (
+            a.completed_at.replace(tzinfo=timezone.utc)
+            if (a.completed_at and a.completed_at.tzinfo is None)
+            else a.completed_at
+        )
+        item_dict["action_marker_label"] = (
+            f"W{week_index_for_dt(completed_dt)}.{max(1, len(pts) - 1)}"
+            if (completed_dt and pts)
+            else None
+        )
+        cname = courses[cid].name if cid in courses else ""
+        item_dict["chart_meta"] = _chart_meta(sig, pts, None, cname)
         completed_list.append(item_dict)
 
     resolved_findings = (

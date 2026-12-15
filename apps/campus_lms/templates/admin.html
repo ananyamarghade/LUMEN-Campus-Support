@@ -90,8 +90,17 @@
     </div>
 
     <section class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
         <h2 style="font-size:16px;margin:0;">Webhook Delivery Log ({{ "Paused" if webhook_paused else "Active" }})</h2>
+        {% if deliveries %}
+        <svg viewBox="0 0 180 28" width="180" height="28" role="img" aria-label="Webhook delivery status sparkline" style="display:block;">
+          {% for d in deliveries[:15] | reverse %}
+            {% set sx = 6 + loop.index0 * 11 %}
+            {% set ok = d.status_code is not none and d.status_code >= 200 and d.status_code < 300 %}
+            <rect x="{{ sx }}" y="{{ 4 if ok else 14 }}" width="7" height="{{ 20 if ok else 10 }}" rx="2" fill="{{ '#5ED34A' if ok else '#B7791F' }}" />
+          {% endfor %}
+        </svg>
+        {% endif %}
         {% if webhook_paused %}
         <form method="post" action="/console/deliveries/resume?next=/admin" style="margin:0;">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />

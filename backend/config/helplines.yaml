@@ -28,3 +28,9 @@ helplines:
     description: "In-person residential support for students living on campus."
     number: ""
     number_placeholder: "Configure hostel duty desk number before deployment"
+  - id: grievance_cell
+    name: "Campus Grievance Cell (Ragging and Harassment)"
+    availability: "Mon-Fri 09:00-17:30 and urgent duty referral"
+    description: "Ragging and harassment concerns route here outside Student Services desks."
+    number: ""
+    number_placeholder: "Configure grievance cell number before deployment"

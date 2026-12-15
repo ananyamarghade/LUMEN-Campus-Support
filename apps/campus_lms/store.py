@@ -308,23 +308,7 @@ class CampusLmsStore:
                 data["desk_request_events"],
             )
             pw_hash = get_cached_demo_password_hash()
-            staff_accounts = [
-                ("inst_kavita", "kavita.rao@campus.edu", "Dr. Kavita Rao", "instructor", "Database Systems"),
-                ("inst_arvind", "arvind.kulkarni@campus.edu", "Prof. Arvind Kulkarni", "instructor", "Probability and Statistics"),
-                ("staff_counselling", "counselling.desk@campus.edu", "Meenakshi Iyer", "desk_staff", "Counselling"),
-                ("staff_affairs", "affairs.desk@campus.edu", "Raghavendra Menon", "desk_staff", "Student Affairs"),
-                ("staff_financial", "financial.desk@campus.edu", "Nandini Kulkarni", "desk_staff", "Financial Aid"),
-                ("staff_hostel", "hostel.welfare@campus.edu", "Rajesh Nair", "desk_staff", "Hostel Welfare"),
-                ("staff_career", "career.desk@campus.edu", "Vikramaditya Joshi", "desk_staff", "Career Mentor"),
-                ("staff_communication", "communication.desk@campus.edu", "Sonia Nair", "desk_staff", "Communication Lab"),
-                ("staff_flexibility", "flexibility.desk@campus.edu", "Dr. Ramesh Kulkarni", "desk_staff", "Academic Flexibility"),
-                ("staff_mentor", "mentor.desk@campus.edu", "Prof. Nandita Sen", "desk_staff", "Faculty Mentor"),
-                ("officer_lumen", "support.officer@campus.edu", "Deepak Malhotra", "support_officer", "Student Support"),
-                ("oncall_lumen", "oncall.duty@campus.edu", "Anjali Deshmukh", "on_call_responder", "On-Call"),
-                ("staff_manager", "services.manager@campus.edu", "Dr. Sunita Verma", "services_manager", "Student Services"),
-                ("admin_lumen", "admin@campus.edu", "LUMEN Administrator", "campus_admin", "Administration"),
-            ]
-            for aid, email, name, role, dept in staff_accounts:
+            for aid, email, name, role, dept in data.get("staff_accounts", []):
                 conn.execute(
                     "INSERT INTO campus_accounts (id, email, name, role, department, password_hash, api_token) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (aid, email.lower(), name, role, dept, pw_hash, f"tok_{aid}"),
@@ -744,6 +728,11 @@ class CampusLmsStore:
         breakdown = []
         all_desks_status = []
         suppressed = 0
+        weekly_counts: dict[str, int] = {}
+        for r in rows:
+            c_dt = datetime.fromisoformat(r["created_at"].replace("Z", "+00:00"))
+            wk_key = c_dt.strftime("%Y-W%W")
+            weekly_counts[wk_key] = weekly_counts.get(wk_key, 0) + 1
         for dept, items in sorted(by_dept.items()):
             if len(items) < min_cell_size:
                 suppressed += 1
@@ -760,6 +749,7 @@ class CampusLmsStore:
             close_days = []
             open_over_7d = 0
             redirected = 0
+            closure_counts = {"yes": 0, "partly": 0, "no": 0}
             for it in items:
                 c_dt = datetime.fromisoformat(it["created_at"].replace("Z", "+00:00"))
                 if it["first_response_at"]:
@@ -772,6 +762,9 @@ class CampusLmsStore:
                     open_over_7d += 1
                 if int(it["redirected_count"]) > 0:
                     redirected += 1
+                ans = str(it.get("closure_outcome") or "").lower()
+                if ans in closure_counts:
+                    closure_counts[ans] += 1
             row_obj = {
                 "department": dept,
                 "suppressed": False,
@@ -781,10 +774,15 @@ class CampusLmsStore:
                 "redirect_rate_pct": round((redirected / len(items)) * 100.0, 1),
                 "median_first_response_days": round(float(np.median(d_days)), 1) if len(d_days) >= min_cell_size else None,
                 "median_close_days": round(float(np.median(close_days)), 1) if len(close_days) >= min_cell_size else None,
+                "closure_counts": closure_counts,
                 "display_note": None,
             }
             breakdown.append(row_obj)
             all_desks_status.append(row_obj)
+        weekly_volume = [
+            {"week": wk, "count": cnt if cnt >= min_cell_size else None, "suppressed": cnt < min_cell_size}
+            for wk, cnt in sorted(weekly_counts.items())
+        ]
         return {
             "min_cell_size": min_cell_size,
             "total_requests": len(rows) if len(rows) >= min_cell_size else None,
@@ -792,6 +790,7 @@ class CampusLmsStore:
             "overall_median_first_response_days": round(float(np.median(all_days)), 1) if len(all_days) >= min_cell_size else None,
             "breakdown": breakdown,
             "all_desks_status": all_desks_status,
+            "weekly_volume": weekly_volume,
         }
 
     def list_webhook_deliveries(self, limit: int = 20) -> list[dict[str, Any]]:
@@ -858,7 +857,17 @@ class CampusLmsStore:
                 """,
                 [*params, page_size, offset],
             ).fetchall()
-            items = [dict(r) for r in rows]
+            items = []
+            now_dt = datetime.now(timezone.utc)
+            for r in rows:
+                item = dict(r)
+                try:
+                    c_dt = datetime.fromisoformat(str(item["created_at"]).replace("Z", "+00:00"))
+                    item["days_open"] = max(0, int((now_dt - c_dt).total_seconds() // 86400))
+                except Exception:
+                    item["days_open"] = None
+                item["exceeded_typical"] = bool(item["days_open"] is not None and item["days_open"] > 7)
+                items.append(item)
             has_next = offset + len(items) < total
             next_cursor = items[-1]["updated_at"] if items else since
             return {
@@ -972,7 +981,7 @@ class CampusLmsStore:
                 )
             else:
                 conn.execute(
-                    "INSERT INTO desk_requests (id, student_id, department, category, status, assignee, created_at, first_response_at, updated_at, redirected_count) VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, ?, 0)",
+                    "INSERT INTO desk_requests (id, student_id, department, category, status, assignee, created_at, first_response_at, updated_at, redirected_count) VALUES (?, ?, ?, ?, ?, 'Unassigned', ?, NULL, ?, 0)",
                     (request_id, student_id, department, category, status, c_at, now),
                 )
             conn.execute(

@@ -65,3 +65,7 @@ def list_all_mappings() -> list[dict[str, Any]]:
         load_mapping_config(p)
         for p in ("campus_lms", "support_desk", "canvas_rest", "moodle_ws", "csv_upload")
     ]
+
+
+def load_templates_config() -> dict[str, Any]:
+    return _load_yaml_cached(CONFIG_DIR / "templates.yaml")

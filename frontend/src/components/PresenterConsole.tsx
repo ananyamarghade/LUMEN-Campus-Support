@@ -101,7 +101,11 @@ export function PresenterConsole({ open, onClose, onPersonaChanged }: PresenterC
 
         <div className="space-y-2">
           <div className="text-xs font-semibold uppercase tracking-wider text-[#4A606D]">Persona</div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
+          <div
+            tabIndex={0}
+            aria-label="Persona switcher list"
+            className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1 focus:outline-none focus:ring-2 focus:ring-deep rounded"
+          >
             {personas.map((p) => {
               const isSelected = activeToken === p.token;
               return (

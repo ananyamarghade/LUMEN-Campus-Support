@@ -376,7 +376,7 @@ def _notify_campus_desk(endpoint_path: str, payload: dict[str, Any]) -> None:
             f"{get_campus_lms_url()}{endpoint_path}",
             json=payload,
             headers={"X-Service-Secret": get_webhook_secret()},
-            timeout=1.0,
+            timeout=3.0,
         )
     except Exception:
         return
@@ -400,8 +400,9 @@ def _build_journey_steps(
         ev_dt = _as_utc(ev.occurred_at)
         if ev.event_type == "assigned" and assigned_dt is None:
             assigned_dt = ev_dt
-        elif ev.event_type == "resolved":
-            resolved_dt = ev_dt
+        elif ev.event_type == "resolved" or (ev.event_type == "status_changed" and "resolved" in (ev.detail or "").lower()):
+            if resolved_dt is None:
+                resolved_dt = ev_dt
         elif ev.event_type in ("followup_sent", "followup") and followup_dt is None:
             followup_dt = ev_dt
 
@@ -417,16 +418,17 @@ def _build_journey_steps(
         "followup": followup_done,
         "closed": closed_done,
     }
-    sent_end = f_resp or (ref_now if not closed_done else _as_utc(req.updated_at) or ref_now)
+    closed_ref = resolved_dt or (_as_utc(req.updated_at) if closed_done else None)
+    sent_end = f_resp or (closed_ref or ref_now)
     sent_days = round(max(0.0, (sent_end - c_at).total_seconds() / 86400.0), 1)
     seen_start = f_resp
-    seen_end = assigned_dt or (resolved_dt if closed_done else ref_now)
-    seen_days = round(max(0.0, (seen_end - seen_start).total_seconds() / 86400.0), 1) if seen_start else 0.0
+    seen_end = assigned_dt or (closed_ref or ref_now if closed_done else ref_now)
+    seen_days = round(max(0.0, (seen_end - seen_start).total_seconds() / 86400.0), 1) if (seen_start and seen_end) else 0.0
     person_start = assigned_dt or f_resp
-    person_end = resolved_dt or ref_now
-    person_days = round(max(0.0, (person_end - person_start).total_seconds() / 86400.0), 1) if person_start else 0.0
+    person_end = closed_ref or ref_now
+    person_days = round(max(0.0, (person_end - person_start).total_seconds() / 86400.0), 1) if (person_start and person_end) else 0.0
     fu_days = round(max(0.0, (ref_now - followup_dt).total_seconds() / 86400.0), 1) if followup_dt else 0.0
-    closed_days = round(max(0.0, (ref_now - resolved_dt).total_seconds() / 86400.0), 1) if (closed_done and resolved_dt) else 0.0
+    closed_days = round(max(0.0, (ref_now - closed_ref).total_seconds() / 86400.0), 1) if (closed_done and closed_ref) else 0.0
 
     days_map = {
         "sent": sent_days,
@@ -1773,9 +1775,139 @@ def build_wellbeing_home(
         "officer_reviews": officer_reviews,
         "urgent_requests": list_student_urgent_requests(wb_db, account),
         "series": series,
+        "glance_charts": _build_glance_charts(checkins, series, vocab, templates_cfg),
         "recent_checkins": checkin_history,
         "helpline_notice": load_helplines_config()["notice"],
     }
+
+
+def _build_glance_charts(
+    checkins: list[CheckIn],
+    series: dict[str, list[dict[str, Any]]],
+    vocab: dict[str, Any],
+    templates_cfg: dict[str, Any],
+) -> list[dict[str, Any]]:
+    if not checkins:
+        return []
+    charts_tpl = templates_cfg.get("charts") or {}
+    scales = vocab.get("checkin_scales") or {}
+    week_dates: list[str] = []
+    start_dt = datetime.fromisoformat(checkins[0].week_start)
+    end_dt = datetime.fromisoformat(checkins[-1].week_start)
+    cur_dt = start_dt
+    while cur_dt <= end_dt:
+        week_dates.append(cur_dt.strftime("%Y-%m-%d"))
+        cur_dt += timedelta(days=7)
+
+    chk_by_week = {c.week_start: c for c in checkins}
+    out: list[dict[str, Any]] = []
+    for sig in ("stress", "connection", "overwhelm", "routine", "financial_strain"):
+        reported = [getattr(c, sig) for c in checkins if getattr(c, sig) is not None]
+        if not reported:
+            continue
+        s_pts = series.get(sig) or []
+        band_low = max(1.0, round(s_pts[-1]["baseline_mu"] - s_pts[-1]["baseline_sigma"], 2)) if s_pts else 1.5
+        band_high = min(5.0, round(s_pts[-1]["baseline_mu"] + s_pts[-1]["baseline_sigma"], 2)) if s_pts else 3.5
+        onset_wk = s_pts[-1].get("onset_at") if s_pts else None
+        pts_out = []
+        for idx, wk in enumerate(week_dates, start=1):
+            c_obj = chk_by_week.get(wk)
+            val = getattr(c_obj, sig) if c_obj else None
+            pts_out.append(
+                {
+                    "week_label": f"W{idx}",
+                    "week_start": wk,
+                    "value": val,
+                    "band_low": band_low,
+                    "band_high": band_high,
+                    "is_onset": bool(onset_wk and wk == onset_wk),
+                }
+            )
+        if len(reported) >= 2:
+            diff = reported[-1] - reported[-2]
+            direction = "up" if diff > 0 else "down" if diff < 0 else "steady"
+        else:
+            direction = "steady"
+        lbl = str((scales.get(sig) or {}).get("label") or sig.replace("_", " ").title())
+        tpl_key = (
+            "wellbeing_title_up"
+            if direction == "up"
+            else "wellbeing_title_down"
+            if direction == "down"
+            else "wellbeing_title_steady"
+        )
+        title = str(charts_tpl.get(tpl_key, "Your {item_label} stayed steady")).format(
+            item_label=lbl.lower(),
+            count=min(3, len(reported)),
+        )
+        out.append(
+            {
+                "metric": sig,
+                "label": lbl,
+                "direction": direction,
+                "title": title,
+                "caption": str(charts_tpl.get("wellbeing_caption", "")),
+                "info": str(charts_tpl.get("wellbeing_info", "")),
+                "unit_label": "1-5 rating",
+                "band_low": band_low,
+                "band_high": band_high,
+                "points": pts_out,
+            }
+        )
+    return out
+
+
+def build_checkin_calendar(wb_db: Session, student_id: str) -> list[dict[str, Any]]:
+    checkins = (
+        wb_db.query(CheckIn)
+        .filter(CheckIn.student_id == student_id)
+        .order_by(CheckIn.week_start.asc())
+        .all()
+    )
+    if not checkins:
+        return []
+    start_dt = datetime.fromisoformat(checkins[0].week_start)
+    end_dt = datetime.fromisoformat(checkins[-1].week_start)
+    chk_by_week = {c.week_start: c for c in checkins}
+    cfg = load_wellbeing_engine_config()
+    series = {
+        "stress": compute_wellbeing_series(checkins, "stress", cfg),
+        "connection": compute_wellbeing_series(checkins, "connection", cfg),
+    }
+    in_alarm_weeks = {
+        p["week_start"]
+        for pts in series.values()
+        for p in pts
+        if p.get("in_alarm")
+    }
+    cal: list[dict[str, Any]] = []
+    cur = start_dt
+    wk_idx = 1
+    while cur <= end_dt:
+        wk_str = cur.strftime("%Y-%m-%d")
+        c_obj = chk_by_week.get(wk_str)
+        if not c_obj:
+            cal.append(
+                {
+                    "week_label": f"Wk {wk_idx}",
+                    "week_start": wk_str,
+                    "submitted": False,
+                    "direction": "Not submitted",
+                }
+            )
+        else:
+            direction = "Shifted" if wk_str in in_alarm_weeks else "Steady"
+            cal.append(
+                {
+                    "week_label": f"Wk {wk_idx}",
+                    "week_start": wk_str,
+                    "submitted": True,
+                    "direction": direction,
+                }
+            )
+        cur += timedelta(days=7)
+        wk_idx += 1
+    return cal
 
 
 def build_privacy_overview(wb_db: Session, academic_db: Session | None, account: WellbeingAccount) -> dict[str, Any]:
@@ -1804,7 +1936,7 @@ def build_privacy_overview(wb_db: Session, academic_db: Session | None, account:
             },
             {
                 "role": "Campus Services staff",
-                "access": "Support requests assigned to a desk and only the Context Capsule sections you explicitly attach. Never individual check-in answers or notes.",
+                "access": str(load_templates_config().get("student_messages", {}).get("privacy_staff_access", "")),
             },
             {
                 "role": "Services manager / Admin",

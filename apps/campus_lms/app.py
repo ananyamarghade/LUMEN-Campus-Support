@@ -591,6 +591,7 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
                 "overall_median_first_response_days": lumen_ins.get("overall_median_first_response_days"),
                 "breakdown": lumen_ins.get("department_breakdown", []),
                 "all_desks_status": lumen_ins.get("all_desks_status", []),
+                "weekly_volume": lumen_ins.get("weekly_volume", []),
             }
         else:
             insights = store.get_desk_manager_insights(min_cell_size=5)
@@ -852,6 +853,7 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
         user = await _require_campus_user(request, "campus_desk")
         _assert_campus_desk_scope(user, request_id)
         ev = store.assign_desk_request(request_id, assignee)
+        _call_lumen("POST", f"/v1/staff/requests/{request_id}/assign", user, json_body={"assignee": assignee})
         dlv = emit_webhook(store, ev)
         msg = f"Assigned {request_id} to {assignee} (webhook {dlv['status_code'] or dlv['detail']})."
         return RedirectResponse(url=f"/desk?{urlencode({'msg': msg})}", status_code=303)
@@ -865,6 +867,7 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
         user = await _require_campus_user(request, "campus_desk")
         _assert_campus_desk_scope(user, request_id)
         ev = store.update_desk_request_status(request_id, status)
+        _call_lumen("POST", f"/v1/staff/requests/{request_id}/status", user, json_body={"status": status})
         dlv = emit_webhook(store, ev)
         msg = f"Updated {request_id} to {status} (webhook {dlv['status_code'] or dlv['detail']})."
         return RedirectResponse(url=f"/desk?{urlencode({'msg': msg})}", status_code=303)
@@ -878,6 +881,7 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
         user = await _require_campus_user(request, "campus_desk")
         _assert_campus_desk_scope(user, request_id)
         ev = store.redirect_desk_request(request_id, department)
+        _call_lumen("POST", f"/v1/staff/requests/{request_id}/redirect", user, json_body={"department": department})
         dlv = emit_webhook(store, ev)
         msg = f"Redirected {request_id} to {department} (webhook {dlv['status_code'] or dlv['detail']})."
         return RedirectResponse(url=f"/desk?{urlencode({'msg': msg})}", status_code=303)

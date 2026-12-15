@@ -27,7 +27,7 @@ export function CapsuleBuilder({
   capsuleTitle,
   expiresHours,
   viewLimit,
-  maxExpiresHours = 720,
+  maxExpiresHours,
   preview,
   creating,
   capsules,
@@ -157,7 +157,11 @@ export function CapsuleBuilder({
           {!preview ? (
             <p className="text-xs text-[#4A606D]">Select at least one section to preview your capsule.</p>
           ) : (
-            <div className="space-y-3 text-xs text-ink max-h-80 overflow-y-auto pr-1">
+            <div
+              tabIndex={0}
+              aria-label="Context capsule preview"
+              className="space-y-3 text-xs text-ink max-h-80 overflow-y-auto pr-1 focus:outline-none focus:ring-2 focus:ring-deep rounded"
+            >
               {Boolean(preview.what_changed_and_when) && (
                 <div className="rounded-md bg-surface border border-line p-2.5">
                   <div className="font-semibold text-deep mb-1">What changed and when</div>

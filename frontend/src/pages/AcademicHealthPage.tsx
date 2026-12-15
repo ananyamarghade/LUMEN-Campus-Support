@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Compass, Layers, Scale, ShieldCheck, Sliders } from "lucide-react";
 import { api } from "../api";
+import { CourseStandingBar } from "../components/CourseStandingBar";
 import { ErrorStateCard } from "../components/ErrorStateCard";
 import { SignalBandChart } from "../components/SignalBandChart";
 import { PageSkeleton } from "../components/Skeletons";
@@ -16,7 +17,7 @@ export function AcademicHealthPage({ refreshSignal }: AcademicHealthPageProps) {
   const [loading, setLoading] = useState(true);
   const [errorText, setErrorText] = useState("");
   const [runway, setRunway] = useState<RunwayData | null>(null);
-  const [sliderVal, setSliderVal] = useState<number>(78);
+  const [sliderVal, setSliderVal] = useState<number>(0);
   const [answering, setAnswering] = useState(false);
 
   const loadData = useCallback(async () => {
@@ -160,7 +161,7 @@ export function AcademicHealthPage({ refreshSignal }: AcademicHealthPageProps) {
               <div>
                 <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-deep mb-2">
                   <ShieldCheck className="w-3.5 h-3.5 text-lumenGreen" aria-hidden="true" />
-                  <span>Supporting Evidence</span>
+                  <span>Why We Think This: Supports</span>
                 </div>
                 <ul className="space-y-2">
                   {finding.evidence_ledger.support.map((item) => (
@@ -174,7 +175,7 @@ export function AcademicHealthPage({ refreshSignal }: AcademicHealthPageProps) {
               <div>
                 <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-deep mb-2">
                   <Scale className="w-3.5 h-3.5 text-amberTone" aria-hidden="true" />
-                  <span>Counter-Evidence and Context</span>
+                  <span>Argues Against This</span>
                 </div>
                 <ul className="space-y-2">
                   {finding.evidence_ledger.counter_evidence.map((item) => (
@@ -320,7 +321,10 @@ export function AcademicHealthPage({ refreshSignal }: AcademicHealthPageProps) {
           </span>
         </div>
         <SignalBandChart
-          title="Weekly Assessment Weight (%)"
+          title={data.load_index.chart_meta?.title || "Weekly assessment weight"}
+          caption={data.load_index.chart_meta?.caption}
+          infoText={data.load_index.chart_meta?.info}
+          unitLabel={data.load_index.chart_meta?.unit_label}
           signalName="load_index"
           points={data.load_index.points}
           onsetAt={null}
@@ -330,7 +334,7 @@ export function AcademicHealthPage({ refreshSignal }: AcademicHealthPageProps) {
 
       <section aria-labelledby="courses-heading" className="space-y-4">
         <h2 id="courses-heading" className="text-lg font-semibold text-deep">
-          Course Patterns Against Your Usual Range
+          Course Trends Against Your Usual Range
         </h2>
         {data.courses.length === 0 ? (
           <div className="rounded-xl bg-surface border border-line p-6 text-sm text-[#4A606D]">
@@ -346,27 +350,41 @@ export function AcademicHealthPage({ refreshSignal }: AcademicHealthPageProps) {
                 </div>
                 <span className="text-xs text-[#4A606D]">{course.instructor}</span>
               </div>
+              {course.standing && <CourseStandingBar courseName={course.name} standing={course.standing} />}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <SignalBandChart
-                  title="Score Ratio (%)"
+                  title={course.signals.score_ratio.chart_meta?.title || "Score ratio (%)"}
+                  caption={course.signals.score_ratio.chart_meta?.caption}
+                  infoText={course.signals.score_ratio.chart_meta?.info}
+                  unitLabel={course.signals.score_ratio.chart_meta?.unit_label}
                   signalName="score_ratio"
                   points={course.signals.score_ratio.points}
                   onsetAt={course.signals.score_ratio.onset_at}
                 />
                 <SignalBandChart
-                  title="Submission Timing (h relative to due)"
+                  title={course.signals.lateness_h.chart_meta?.title || "Submission timing (hours relative to due)"}
+                  caption={course.signals.lateness_h.chart_meta?.caption}
+                  infoText={course.signals.lateness_h.chart_meta?.info}
+                  unitLabel={course.signals.lateness_h.chart_meta?.unit_label}
                   signalName="lateness_h"
+                  chartKind="bar"
                   points={course.signals.lateness_h.points}
                   onsetAt={course.signals.lateness_h.onset_at}
                 />
                 <SignalBandChart
-                  title="Weekly Activity (log1p events)"
+                  title={course.signals.activity_log.chart_meta?.title || "Weekly study activity"}
+                  caption={course.signals.activity_log.chart_meta?.caption}
+                  infoText={course.signals.activity_log.chart_meta?.info}
+                  unitLabel={course.signals.activity_log.chart_meta?.unit_label}
                   signalName="activity_log"
                   points={course.signals.activity_log.points}
                   onsetAt={course.signals.activity_log.onset_at}
                 />
                 <SignalBandChart
-                  title="Attendance (3-session rolling %)"
+                  title={course.signals.attendance_rate.chart_meta?.title || "Weekly attendance rate (%)"}
+                  caption={course.signals.attendance_rate.chart_meta?.caption}
+                  infoText={course.signals.attendance_rate.chart_meta?.info}
+                  unitLabel={course.signals.attendance_rate.chart_meta?.unit_label}
                   signalName="attendance_rate"
                   points={course.signals.attendance_rate.points}
                   onsetAt={course.signals.attendance_rate.onset_at}
