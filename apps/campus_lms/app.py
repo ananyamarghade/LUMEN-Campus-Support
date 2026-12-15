@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 import httpx
 from fastapi import FastAPI, Form, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
@@ -278,6 +278,10 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
     @app.get("/health")
     def health() -> dict[str, Any]:
         return {"status": "ok", "current_week": store.get_current_week()}
+
+    @app.get("/lumen-logo.jpg")
+    def campus_logo() -> FileResponse:
+        return FileResponse(Path(__file__).resolve().parent / "static" / "lumen-logo.jpg", media_type="image/jpeg")
 
     @app.get("/", response_class=HTMLResponse)
     def root_redirect(request: Request) -> RedirectResponse:

@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" type="image/jpeg" href="/lumen-logo.jpg" />
   <title>Campus LMS Authorization</title>
   <style>
     body {
@@ -98,8 +99,13 @@
 </head>
 <body>
   <main class="card">
-    <div class="eyebrow">Campus LMS OAuth Consent</div>
-    <h1>Authorize LUMEN Read Access</h1>
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;">
+      <img src="/lumen-logo.jpg" alt="LUMEN" style="width:40px;height:40px;border-radius:10px;object-fit:cover;border:1px solid #DCE4E1;" />
+      <div>
+        <div class="eyebrow">Campus LMS OAuth Consent</div>
+        <h1 style="margin:0;">Authorize LUMEN Read Access</h1>
+      </div>
+    </div>
     <p>Choose your student account and confirm which academic data scopes LUMEN may read. You can revoke access and delete imported data from LUMEN at any time.</p>
     <form method="post" action="/oauth/authorize">
       <input type="hidden" name="redirect_uri" value="{{ redirect_uri }}" />

@@ -1,22 +1,57 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "npm --prefix frontend install",
-  "buildCommand": "npm --prefix frontend run build",
-  "outputDirectory": "frontend/dist",
-  "functions": {
-    "api/*.py": {
-      "maxDuration": 30,
-      "includeFiles": "{backend,apps,scripts}/**"
+  "services": {
+    "app": {
+      "root": ".",
+      "framework": "fastapi",
+      "entrypoint": "api.index:app",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "campus",
+          "format": "url",
+          "env": "CAMPUS_LMS_URL"
+        },
+        {
+          "type": "service",
+          "service": "frontend",
+          "format": "url",
+          "env": "FRONTEND_URL"
+        }
+      ]
+    },
+    "campus": {
+      "root": ".",
+      "framework": "fastapi",
+      "entrypoint": "api.campus:app",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "app",
+          "format": "url",
+          "env": "LUMEN_API_URL"
+        },
+        {
+          "type": "service",
+          "service": "frontend",
+          "format": "url",
+          "env": "FRONTEND_URL"
+        }
+      ]
+    },
+    "frontend": {
+      "root": "frontend",
+      "framework": "vite"
     }
   },
   "rewrites": [
     {
       "source": "/v1/(.*)",
-      "destination": "/api/index"
+      "destination": { "service": "app" }
     },
     {
       "source": "/health",
-      "destination": "/api/index"
+      "destination": { "service": "app" }
     },
     {
       "source": "/capsule/(.*)",
@@ -27,11 +62,67 @@
           "value": ".*application/json.*"
         }
       ],
-      "destination": "/api/index"
+      "destination": { "service": "app" }
     },
     {
-      "source": "/((?!assets/|api/).*)",
-      "destination": "/index.html"
+      "source": "/oauth/(.*)",
+      "destination": { "service": "campus" }
+    },
+    {
+      "source": "/api/v1/(.*)",
+      "destination": { "service": "campus" }
+    },
+    {
+      "source": "/console",
+      "destination": { "service": "campus" }
+    },
+    {
+      "source": "/console/(.*)",
+      "destination": { "service": "campus" }
+    },
+    {
+      "source": "/desk",
+      "destination": { "service": "campus" }
+    },
+    {
+      "source": "/desk/(.*)",
+      "destination": { "service": "campus" }
+    },
+    {
+      "source": "/officer",
+      "destination": { "service": "campus" }
+    },
+    {
+      "source": "/officer/(.*)",
+      "destination": { "service": "campus" }
+    },
+    {
+      "source": "/oncall",
+      "destination": { "service": "campus" }
+    },
+    {
+      "source": "/oncall/(.*)",
+      "destination": { "service": "campus" }
+    },
+    {
+      "source": "/admin",
+      "destination": { "service": "campus" }
+    },
+    {
+      "source": "/admin/(.*)",
+      "destination": { "service": "campus" }
+    },
+    {
+      "source": "/login",
+      "destination": { "service": "campus" }
+    },
+    {
+      "source": "/logout",
+      "destination": { "service": "campus" }
+    },
+    {
+      "source": "/(.*)",
+      "destination": { "service": "frontend" }
     }
   ]
 }

@@ -18,6 +18,7 @@ from backend.app.config_loader import list_all_mappings, load_engine_config, loa
 from backend.app.db import get_db, init_db
 from backend.app.env_config import (
     get_campus_lms_url,
+    get_campus_public_url,
     get_cors_origins,
     get_frontend_url,
     get_session_ttl_hours,
@@ -417,7 +418,7 @@ def create_app() -> FastAPI:
         return {
             "integrations": [serialize_integration(db, s) for s in sources],
             "mappings": list_all_mappings(),
-            "campus_lms_url": get_campus_lms_url(),
+            "campus_lms_url": get_campus_public_url(),
         }
 
     @app.post("/v1/integrations/{provider}/authorize")
@@ -442,7 +443,7 @@ def create_app() -> FastAPI:
                 )
                 return {
                     "step": "redirect_required",
-                    "authorize_url": f"{get_campus_lms_url()}/oauth/authorize?{params}",
+                    "authorize_url": f"{get_campus_public_url()}/oauth/authorize?{params}",
                     "mapping_preview": mapping_cfg,
                 }
             token_val = payload.access_token
@@ -825,7 +826,7 @@ def create_app() -> FastAPI:
             current_week = None
         return {
             "personas": items,
-            "campus_lms_console": f"{get_campus_lms_url()}/console",
+            "campus_lms_console": f"{get_campus_public_url()}/console",
             "current_week": current_week,
         }
 

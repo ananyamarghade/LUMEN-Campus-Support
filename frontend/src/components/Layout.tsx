@@ -42,9 +42,11 @@ export function Layout({ student, liveNotice, onLogout, onOpenTour, children }: 
       >
         <div className="p-6">
           <div className="flex items-center gap-2.5 mb-8">
-            <div className="w-8 h-8 rounded-lg bg-deep flex items-center justify-center">
-              <span className="w-3 h-3 rounded-full bg-lumenGreen block" />
-            </div>
+            <img
+              src="/lumen-logo.jpg"
+              alt="LUMEN"
+              className="w-8 h-8 rounded-lg object-cover border border-line shrink-0"
+            />
             <div>
               <div className="font-heading text-lg font-bold tracking-tight text-deep leading-none">
                 LUMEN
@@ -158,9 +160,11 @@ export function Layout({ student, liveNotice, onLogout, onOpenTour, children }: 
 
       <header className="md:hidden bg-surface border-b border-line px-4 py-3 flex items-center justify-between gap-2 no-print">
         <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-deep flex items-center justify-center">
-            <span className="w-2.5 h-2.5 rounded-full bg-lumenGreen block" />
-          </div>
+          <img
+            src="/lumen-logo.jpg"
+            alt="LUMEN"
+            className="w-7 h-7 rounded-lg object-cover border border-line shrink-0"
+          />
           <span className="font-heading text-base font-bold text-deep">LUMEN</span>
         </div>
         <div className="flex items-center gap-2">

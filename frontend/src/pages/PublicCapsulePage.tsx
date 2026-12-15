@@ -61,15 +61,22 @@ export function PublicCapsulePage() {
     <main className="min-h-screen bg-paper py-8 px-4">
       <article className="max-w-3xl mx-auto rounded-xl bg-surface border border-line p-6 sm:p-8 space-y-6">
         <header className="border-b border-line pb-4 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-infoTone mb-1">
-              <Shield className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Shared LUMEN Context Capsule</span>
+          <div className="flex items-start gap-3">
+            <img
+              src="/lumen-logo.jpg"
+              alt="LUMEN"
+              className="w-9 h-9 rounded-lg object-cover border border-line shrink-0 mt-0.5"
+            />
+            <div>
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-infoTone mb-1">
+                <Shield className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Shared LUMEN Context Capsule</span>
+              </div>
+              <h1 className="text-2xl font-bold text-deep">{capsule.title}</h1>
+              <p className="text-xs text-[#4A606D] mt-1">
+                Prepared by {String(content.student_name || "Student")} · Includes only student-selected sections.
+              </p>
             </div>
-            <h1 className="text-2xl font-bold text-deep">{capsule.title}</h1>
-            <p className="text-xs text-[#4A606D] mt-1">
-              Prepared by {String(content.student_name || "Student")} · Includes only student-selected sections.
-            </p>
           </div>
             <div className="text-xs text-[#4A606D] text-right tabular-nums space-y-1">
               <div>Views: {capsule.view_count}{capsule.view_limit ? ` / ${capsule.view_limit}` : ""}</div>

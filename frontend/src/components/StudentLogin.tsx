@@ -38,9 +38,11 @@ export function StudentLogin({ onLoggedIn }: StudentLoginProps) {
     <main className="min-h-screen bg-paper flex items-center justify-center p-4">
       <div className="w-full max-w-md rounded-xl bg-surface border border-line p-7 space-y-5">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-deep flex items-center justify-center">
-            <span className="w-3 h-3 rounded-full bg-lumenGreen block" />
-          </div>
+          <img
+            src="/lumen-logo.jpg"
+            alt="LUMEN"
+            className="w-9 h-9 rounded-lg object-cover border border-line shrink-0"
+          />
           <div>
             <h1 className="font-heading text-xl font-bold text-deep">LUMEN Student Sign In</h1>
             <p className="text-xs text-[#4A606D]">Student accounts only</p>

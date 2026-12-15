@@ -29,6 +29,16 @@ def get_campus_lms_url() -> str:
     return os.environ.get("CAMPUS_LMS_URL", "http://127.0.0.1:8002").rstrip("/")
 
 
+def get_campus_public_url() -> str:
+    load_dotenv_once()
+    explicit = os.environ.get("CAMPUS_LMS_PUBLIC_URL", "").strip()
+    if explicit:
+        return explicit.rstrip("/")
+    if os.environ.get("VERCEL"):
+        return ""
+    return get_campus_lms_url()
+
+
 def get_lumen_api_url() -> str:
     load_dotenv_once()
     explicit = os.environ.get("LUMEN_API_URL", "").strip()
@@ -109,7 +119,11 @@ def get_cors_origins() -> list[str]:
         "CORS_ALLOW_ORIGINS",
         "http://127.0.0.1:5173,http://127.0.0.1:5175,http://localhost:5173,http://localhost:5175",
     )
-    return [item.strip() for item in raw.split(",") if item.strip()]
+    origins = [item.strip() for item in raw.split(",") if item.strip()]
+    fe = get_frontend_url()
+    if fe and fe not in origins:
+        origins.append(fe)
+    return origins
 
 
 def get_demo_password() -> str:
