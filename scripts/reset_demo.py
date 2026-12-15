@@ -90,12 +90,14 @@ def reset_all_demo_data() -> float:
     db = SessionLocal()
     wb_db = WellbeingSessionLocal()
     try:
-        seeded = seed_through_campus_lms(db)
-        wb_seeded = seed_wellbeing_data(wb_db, academic_db=db)
-        from apps.campus_lms.store import CampusLmsStore
+        from apps.campus_lms.app import create_campus_lms_app
+        from fastapi.testclient import TestClient
 
-        campus_store = CampusLmsStore()
-        staff_rows = [a for a in campus_store.get_campus_accounts() if a["role"] != "student"]
+        lms_app = create_campus_lms_app()
+        lms_client = TestClient(lms_app)
+        seeded = seed_through_campus_lms(db, campus_client=lms_client, skip_console_reset=True)
+        wb_seeded = seed_wellbeing_data(wb_db, academic_db=db)
+        staff_rows = [a for a in lms_app.state.store.get_campus_accounts() if a["role"] != "student"]
         write_demo_accounts_doc(seeded, staff_rows, get_demo_password())
     finally:
         wb_db.close()

@@ -60,24 +60,28 @@ make test
 npm test
 ```
 
-- `make verify` / `npm run verify`: Runs `check_no_comments.py`, `check_ui_strings.py`, `check_helplines.py`, `pytest`, `eval/run_eval.py` (including the 400-student wellbeing benchmark and `eval/report.md` generation), and frontend `tsc --noEmit && vite build`.
+- `make verify` / `npm run verify`: Runs `check_no_comments.py`, `check_ui_strings.py`, `check_helplines.py`, `check_readability.py`, `check_hardcoding.py`, `pytest`, `eval/run_eval.py` (including the 80-student academic comparison vs static cutoffs, no-action control arm, 400-student wellbeing benchmark, and `eval/report.md` generation), and frontend `tsc --noEmit && vite build`.
+- `python scripts/verify_playwright.py`: Runs full Playwright multi-width (`390px`, `768px`, `1280px`) screenshot + Deque `axe` WCAG 2A/AA + chart table toggle + multi-role student-first flows (Sneha, Aanya, Rahul, Priya).
 - `python scripts/generate_api_client.py`: Regenerates `frontend/src/api.generated.ts` from FastAPI's OpenAPI specification.
-- **Offline-safe startup**: UI fonts (`@fontsource/sora` and `@fontsource/inter`), config files, and SQLite databases live locally with no CDN or runtime LLM calls required; `make dev` automatically runs initial seeding if `data/lumen.db` or `data/wellbeing.db` is missing.
+- **Offline-safe startup**: UI fonts (`@fontsource/sora` and `@fontsource/inter`), YAML/JSON config files, and SQLite databases live locally with no CDN or runtime LLM calls required; `make dev` automatically runs initial seeding if `data/lumen.db` or `data/wellbeing.db` is missing.
 
-## Versioned API Endpoints (`/v1`)
+## Role Matrix (`backend/config/policy_matrix.yaml`)
 
-- **Academic & Integrations**: `GET /v1/home`, `GET /v1/academic-health`, `GET /v1/action-plan`, `GET /v1/progress`, `GET /v1/findings/{id}`, `POST /v1/findings/{id}/answers`, `GET /v1/findings/{id}/runway`, `PATCH /v1/actions/{id}`, `GET /v1/integrations`, `POST /v1/integrations/{provider}/authorize`, `POST /v1/integrations/{id}/sync`, `GET /v1/integrations/{id}/runs`, `GET /v1/integrations/{id}/dead-letters`, `POST /v1/integrations/{id}/dead-letters/replay`, `DELETE /v1/integrations/{id}`, `POST /v1/webhooks/lms`, `POST /v1/capsules`, `GET /v1/capsules`, `POST /v1/capsules/preview`, `DELETE /v1/capsules/{id}`, `GET /v1/capsules/{id}/access-log`, `GET /capsule/{token}`, `GET /v1/stream` (`finding_updated`, `action_updated`, `request_updated`, `sync_progress`).
-- **Wellbeing & Privacy**: `POST /v1/wellbeing/auth/login`, `GET /v1/wellbeing/home`, `GET /v1/wellbeing/checkins/form`, `POST /v1/wellbeing/checkins`, `GET /v1/wellbeing/checkins`, `POST /v1/wellbeing/findings/{id}/answers`, `GET /v1/wellbeing/consents`, `POST /v1/wellbeing/consents/{scope}/grant`, `POST /v1/wellbeing/consents/{scope}/revoke`, `GET /v1/wellbeing/requests`, `POST /v1/wellbeing/requests`, `POST /v1/wellbeing/requests/{id}/followup`, `POST /v1/wellbeing/requests/{id}/capsule`, `DELETE /v1/wellbeing/requests/{id}/capsule`, `GET /v1/wellbeing/directory`, `GET /v1/wellbeing/helplines`, `GET /v1/wellbeing/privacy`, `PATCH /v1/wellbeing/privacy/consents`, `PATCH /v1/wellbeing/privacy/settings`, `GET /v1/wellbeing/privacy/export`, `DELETE /v1/wellbeing/privacy/data`.
-- **Staff, Manager & Admin**: `GET /v1/staff/requests`, `POST /v1/staff/requests/{id}/assign`, `POST /v1/staff/requests/{id}/status`, `POST /v1/staff/requests/{id}/respond`, `POST /v1/staff/requests/{id}/redirect`, `POST /v1/staff/requests/{id}/resolve`, `GET /v1/staff/requests/{id}/capsule`, `GET /v1/staff/desk-metrics`, `GET /v1/staff/manager-insights` (counts and medians only, `min_cell_size >= 5`), `POST /v1/admin/retention/run`, `GET /v1/admin/audit-log`.
+| Role | Portal | Allowed Capabilities | Strict Isolation & Redlines |
+| --- | --- | --- | --- |
+| `student` | Student App (`5173`) | Home check-in, Academic Health, Action Plan, My Progress, Privacy Centre (consent/export/delete), Context Capsules, urgent request button, Integrations | Cannot sign in to Campus Portal (`403`); sees only personal baseline & records |
+| `instructor` | Campus (`/console`) | Courses, Gradebook, Assignments, Attendance, Activity, simulated week clock, webhook delivery trigger | Zero access to support requests, check-ins, officer reviews, or on-call queues |
+| `desk_staff` / `services_staff` | Campus (`/desk`) | Filter & triage own desk queue, view attached Context Capsule sections, encrypted desk-only internal notes, follow-up due dates, redirect across desks, close with outcome | Cross-desk requests return `403`; zero access to check-in answers or other desks' notes |
+| `support_officer` | Campus (`/officer`) | Review explicitly requested contact or `officer_review`-consented sharp academic changes with evidence & rivals; Approve (creates `CAS-` desk case), Redirect, or Dismiss with reason | Never sees individual check-in answers, encrypted notes, or substance-use explanations |
+| `on_call_responder` | Campus (`/oncall`) | Triage urgent help requests (`Acknowledge`, `Escalate`, `Close`, action note) | Sees contact reference, request timestamp, and status only; zero academic/check-in data |
+| `services_manager` | Campus (`/desk/insights`, `/desk`) | Aggregate per-desk counts, open >7d, median first-response/close days, closure answer breakdown, CSV export, audit log | Breakdowns under `5` suppressed (`Not enough requests to show`); zero student identities |
+| `campus_admin` / `admin` | Campus (`/admin`) | OAuth grant revocation, webhook pause/resume/retry, user/role upsert, audit log, retention job status/run | Blocked (`403`) from reading individual request contents, notes, or check-in answers |
 
-```bash
-make verify
-# or
-npm run verify
-```
+## What Is Demo Data & Adapter Status
 
-## Integration Adapters
-
+- **Demo Data (Seeded via Campus LMS & Services, never hardcoded in UI/engine)**: 15 demo students (`DEMO_ACCOUNTS.md`, gitignored), 4 courses, assessments, submissions, attendance, weekly activity, check-in histories, and seeded support requests are loaded dynamically by `make seed` / `make reset`. Credentials live in `DEMO_ACCOUNTS.md` and never appear on login screens.
+- **Demo Case-Management Stand-In**: The Campus Student Services portal (`/desk`, `/officer`, `/oncall`, `/desk/insights`) is a local demonstration desk standing in for an external institutional case-management platform, named honestly in the Integrations view and documentation.
+- **Grievance Routing**: Ragging and harassment concerns route to an external Campus Grievance Cell entry in `backend/config/helplines.yaml` rather than being modelled as a Student Services desk.
 - `DemoCampusLmsAdapter` (`campus_lms`): Full OAuth consent/token exchange, paginated REST sync with `since` cursors, and live HMAC-SHA256 webhooks against `apps/campus_lms`.
 - `CanvasFormatRestAdapter` (`canvas_rest`) and `MoodleWebServiceAdapter` (`moodle_ws`): Configurable base URL and token with JSON mapping specs in `backend/config/mappings/`. **Note:** Adapters for Canvas and Moodle formats are tested against recorded fixture payloads only.
 - `CsvAdapter` (`csv_upload`): CSV import with mapping preview and dead-letter capture on validation errors.

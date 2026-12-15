@@ -70,10 +70,11 @@ def _oauth_connect_and_sync(
     db: Session,
     student: Student,
     client: httpx.Client,
-    base_url: str,
+    request_base: str,
+    stored_base: str,
 ) -> None:
     auth_resp = client.post(
-        f"{base_url}/oauth/authorize",
+        f"{request_base}/oauth/authorize",
         data={
             "redirect_uri": "http://127.0.0.1:5173/integrations",
             "state": student.id,
@@ -88,7 +89,7 @@ def _oauth_connect_and_sync(
     code = parse_qs(parsed.query)["code"][0]
 
     tok_resp = client.post(
-        f"{base_url}/oauth/token",
+        f"{request_base}/oauth/token",
         json={"code": code, "grant_type": "authorization_code"},
     )
     tok_resp.raise_for_status()
@@ -99,7 +100,7 @@ def _oauth_connect_and_sync(
         student_id=student.id,
         provider="campus_lms",
         display_name="Campus LMS",
-        base_url=base_url,
+        base_url=request_base,
         access_token=tok_data["access_token"],
         scopes_json=json.dumps(tok_data["scopes"]),
         mapping_override_json="{}",
@@ -109,24 +110,31 @@ def _oauth_connect_and_sync(
     db.flush()
 
     run_integration_sync(db, src, trigger_type="seed_sync", http_client=client)
+    if stored_base != request_base:
+        src.base_url = stored_base
 
     desk_src = IntegrationSource(
         id=f"int_{student.id}_desk",
         student_id=student.id,
         provider="support_desk",
         display_name="Student Services Desk",
-        base_url=base_url,
+        base_url=request_base,
         access_token=tok_data["access_token"],
         scopes_json=json.dumps(tok_data["scopes"]),
         mapping_override_json="{}",
         status="connected",
     )
     db.add(desk_src)
-    desk_resp = client.get(f"{base_url}/api/v1/desk/requests", headers={"Authorization": f"Bearer {tok_data['access_token']}"})
+    desk_resp = client.get(f"{request_base}/api/v1/desk/requests", headers={"Authorization": f"Bearer {tok_data['access_token']}"})
     if desk_resp.status_code == 200 and desk_resp.json().get("items"):
         db.flush()
         run_integration_sync(db, desk_src, trigger_type="seed_sync", http_client=client)
+        if stored_base != request_base:
+            desk_src.base_url = stored_base
+            db.commit()
     else:
+        if stored_base != request_base:
+            desk_src.base_url = stored_base
         db.commit()
 
 
@@ -134,8 +142,10 @@ def seed_through_campus_lms(
     db: Session,
     campus_url: str | None = None,
     campus_client: httpx.Client | None = None,
+    skip_console_reset: bool = False,
 ) -> list[dict[str, Any]]:
-    _clear_lumen_tables(db)
+    if db.query(Student).first() is not None:
+        _clear_lumen_tables(db)
     base_url = (campus_url or os.environ.get("CAMPUS_LMS_URL", "http://127.0.0.1:8002")).rstrip("/")
 
     own_client = False
@@ -144,7 +154,7 @@ def seed_through_campus_lms(
 
     if client is None:
         try:
-            probe = httpx.get(f"{base_url}/health", timeout=1.5)
+            probe = httpx.get(f"{base_url}/health", timeout=0.6)
             if probe.status_code == 200:
                 client = httpx.Client(timeout=10.0)
                 own_client = True
@@ -153,11 +163,10 @@ def seed_through_campus_lms(
 
     if client is None:
         lms_app = create_campus_lms_app()
-        lms_app.state.store.reset_and_seed()
         client = TestClient(lms_app)
         effective_base = "http://testserver"
         own_client = True
-    else:
+    elif not skip_console_reset:
         client.post(
             f"{effective_base}/console/reset",
             headers={"Accept": "application/json", "Authorization": "Bearer tok_admin_lumen"},
@@ -178,11 +187,7 @@ def seed_through_campus_lms(
             )
             db.add(student)
             db.flush()
-            _oauth_connect_and_sync(db, student, client, base_url=base_url if effective_base == base_url else effective_base)
-            if effective_base != base_url:
-                for src in db.query(IntegrationSource).filter(IntegrationSource.student_id == sid).all():
-                    src.base_url = base_url
-                db.commit()
+            _oauth_connect_and_sync(db, student, client, request_base=effective_base, stored_base=base_url)
             seeded.append({"id": sid, "name": item["name"], "email": item["email"], "token": token})
     finally:
         if own_client and client is not None:
