@@ -1,112 +1,275 @@
-# LUMEN
+<div align="center">
 
-LUMEN is a student-facing academic support system that detects emerging academic difficulty against a student's own baseline, explains the evidence behind each finding, and guides the student to a concrete next step.
+<p>
+  <img src="docs/assets/lumen-hero.svg" alt="LUMEN — Notice early. Explain calmly. Keep the student in control." width="100%" />
+</p>
 
-## Architecture
+<p>
+  <img src="https://img.shields.io/badge/Python-3.11-0B2A3A?style=flat-square" alt="Python 3.11" />
+  <img src="https://img.shields.io/badge/FastAPI-REST_%2B_SSE-032D42?style=flat-square" alt="FastAPI REST + SSE" />
+  <img src="https://img.shields.io/badge/React_18-TypeScript_Strict-0B2A3A?style=flat-square" alt="React 18 TypeScript Strict" />
+  <img src="https://img.shields.io/badge/Engine-Median%2FMAD_%2B_CUSUM-5ED34A?style=flat-square&labelColor=0B2A3A" alt="Median/MAD + CUSUM" />
+  <img src="https://img.shields.io/badge/ML_%26_LLMs-Zero-2B6CB0?style=flat-square" alt="Zero ML Zero LLMs" />
+  <img src="https://img.shields.io/badge/Deploy-Vercel_Ready-0B2A3A?style=flat-square" alt="Vercel Ready" />
+</p>
 
-- **Campus LMS Demo Server (`apps/campus_lms`, port `8002`)**: Separate FastAPI application seeded with 4 courses (`Database Systems`, `Probability and Statistics`, `Operating Systems`, `Computer Networks`), assessments, submissions, attendance, weekly activity, OAuth consent/token endpoints, paginated REST endpoints, simulated week clock (`/console/clock`), and an instructor console (`/console`) that emits HMAC-SHA256 signed webhooks.
-- **LUMEN Backend (`backend`, port `8000`)**: Python 3.11 + FastAPI + SQLAlchemy 2 (SQLite default, Postgres-ready via `LUMEN_DATABASE_URL`). Includes data-driven JSON field mapping, incremental sync cursors, exponential backoff and `Retry-After` handling, dead-letter capture and replay, HMAC-SHA256 webhook verification with replay protection, deterministic median/MAD + EWMA + CUSUM signal processing, transparent rule-based pattern detection (`P1`, `P2`, `P3`), Context Capsules, Recovery Runway arithmetic, and Server-Sent Events (`/v1/stream`).
-- **LUMEN Frontend (`frontend`, port `5173`)**: React 18 + TypeScript strict + Vite + Tailwind + Recharts + `lucide-react` with bundled `@fontsource/sora` and `@fontsource/inter` fonts. Includes Home, Academic Health, Action Plan, My Progress, Integrations, public `/capsule/:token` viewer, and a `Ctrl+Shift+D` Presenter Console.
-- **Integration & Privacy**: `DemoCampusLmsAdapter` (`campus_lms`), `CanvasFormatRestAdapter` (`canvas_rest`), `MoodleWebServiceAdapter` (`moodle_ws`), and `CsvAdapter` (`csv_upload`) with JSON mapping specs in `backend/config/mappings/`.
-- **Track 02 Wellbeing Early Warning (`backend/app/wellbeing/`)**: Separate SQLite database (`data/wellbeing.db`), adaptive check-ins (`stress`, `connection`, plus adaptive `overwhelm`, `routine`, optional `financial_strain`), Fernet-encrypted notes (`LUMEN_WELLBEING_FERNET_KEY`), argon2-hashed passwords, RBAC policy module (`backend/app/wellbeing/policy.py`), Campus Services request tracking, Campus Directory (`backend/config/campus_directory.yaml`), and non-real-time safety links (`backend/config/helplines.yaml`).
+<p>
+  <a href="#1-why-lumen">Why LUMEN</a> &middot;
+  <a href="#2-system-architecture">Architecture</a> &middot;
+  <a href="#3-statistical-detection-engine">Statistical Engine</a> &middot;
+  <a href="#4-privacy-and-one-story-every-desk">Privacy &amp; Capsule</a> &middot;
+  <a href="#5-roles-and-campus-desks">Roles &amp; Desks</a> &middot;
+  <a href="#6-quick-start-and-live-demo">Quick Start</a> &middot;
+  <a href="#7-deploying-to-vercel">Vercel</a> &middot;
+  <a href="#8-evaluation-and-limitations">Evaluation</a>
+</p>
 
-## Consent and Data Minimisation (Not Legal Advice)
+</div>
 
-The following design choices support student consent and data minimisation in plain operational terms (this description is engineering documentation, **not legal advice**):
+---
 
-1. **Separate database (`wellbeing.db`)**: Self-reported check-in ratings and encrypted notes live in `data/wellbeing.db`, isolated from academic LMS records in `lumen.db`, so staff workflows cannot query check-in answers.
-2. **Adaptive check-in and skippable items**: Only `stress` and `connection` are shown weekly; `overwhelm` and `routine` appear only when a core rating shifts by at least 1 point, a finding is open, or every fourth check-in. Every item can be skipped with `Prefer not to say`, and unasked or skipped items are stored as `NULL` and never treated as a signal.
-3. **Field-level encryption and no text analysis**: Optional check-in notes are encrypted with Fernet (`cryptography`) using `LUMEN_WELLBEING_FERNET_KEY` before writing to `wellbeing.db` and are never scanned or analysed.
-4. **Explicit per-scope consent with deletion on revoke**: Students control four scopes (`checkins`, `support_request_sharing`, `capsule_sharing`, and `staff_contact_suggestion`, which starts off by default). Revoking any scope deletes that scope's stored records.
-5. **Trend-only Context Capsule sharing**: Staff roles (`services_staff`, `services_manager`, `admin`) have no endpoint that returns individual check-in ratings or notes. Sharing happens only when a student explicitly attaches a Context Capsule to a support request, with `wellbeing_trend` off by default and carrying trend statements only.
-6. **Configurable retention (`WELLBEING_RETENTION_DAYS`, default `180`)**: Old check-ins, resolved requests, and resolved findings are removed by the retention job (`backend/app/wellbeing/retention.py`), and sensitive actions are written to `wellbeing_audit_log`.
+> [!NOTE]
+> **What LUMEN does in one sentence:** Instead of waiting for rigid cutoff marks or predicting student outcomes with opaque models, LUMEN measures changes strictly against **each student's own personal range**, shows what supports or argues against every explanation, and lets the student decide what happens next.
 
-## Wellbeing Engine Constants
+<details>
+<summary><strong>Table of Contents</strong></summary>
 
-- `backend/config/wellbeing_engine.yaml`: `MIN_OBS: 3`, `sigma_floor: 0.5`, `K: 0.5`, and final tuned `H: 3.5` (raised from `3.0` so a single-week 2-point jump stays at `3.5` without firing a CUSUM alarm while sustained 2+ check-in shifts trigger `W1`/`W2`). Single-signal shifts never exceed a `watching` note.
-- Before deploying, populate real phone numbers in `backend/config/helplines.yaml` (left blank intentionally so no numbers are guessed).
+1. [Why LUMEN](#1-why-lumen)
+2. [System Architecture](#2-system-architecture)
+3. [Statistical Detection Engine](#3-statistical-detection-engine)
+4. [Privacy and One Story, Every Desk](#4-privacy-and-one-story-every-desk)
+5. [Roles and Campus Desks](#5-roles-and-campus-desks)
+6. [Quick Start and Live Demo](#6-quick-start-and-live-demo)
+7. [Deploying to Vercel](#7-deploying-to-vercel)
+8. [Evaluation and Limitations](#8-evaluation-and-limitations)
 
-## Commands
+</details>
 
-Run all three servers (Campus LMS `8002`, LUMEN API `8000`, Vite `5173`):
+---
 
-```bash
-make dev
-# or
-npm run dev
-```
+<h2 id="1-why-lumen">1. Why LUMEN</h2>
 
-Seed all 12 demo students into LUMEN through Campus LMS OAuth and paginated REST sync, plus wellbeing histories into `data/wellbeing.db`:
+Most campus support workflows fire too late (fixed threshold cutoffs) or ask staff to trust opaque scores derived from cohort comparisons. LUMEN flips both defaults around the student:
 
-```bash
-make seed
-# or
-npm run seed
-```
-
-Wipe all demo academic and wellbeing databases (`data/campus_lms.db`, `data/lumen.db`, `data/wellbeing.db`) and re-seed cleanly in under 10 seconds:
-
-```bash
-make reset
-# or
-npm run reset
-```
-
-Run tests, independent evaluation (`eval/run_eval.py` -> `eval/report.md`), and verification gates:
-
-```bash
-make test
-# or
-npm test
-```
-
-- `make verify` / `npm run verify`: Runs `check_no_comments.py`, `check_ui_strings.py`, `check_helplines.py`, `check_readability.py`, `check_hardcoding.py`, `pytest`, `eval/run_eval.py` (including the 80-student academic comparison vs static cutoffs, no-action control arm, 400-student wellbeing benchmark, and `eval/report.md` generation), and frontend `tsc --noEmit && vite build`.
-- `python scripts/verify_playwright.py`: Runs full Playwright multi-width (`390px`, `768px`, `1280px`) screenshot + Deque `axe` WCAG 2A/AA + chart table toggle + multi-role student-first flows (Sneha, Aanya, Rahul, Priya).
-- `python scripts/generate_api_client.py`: Regenerates `frontend/src/api.generated.ts` from FastAPI's OpenAPI specification.
-- **Offline-safe startup**: UI fonts (`@fontsource/sora` and `@fontsource/inter`), YAML/JSON config files, and SQLite databases live locally with no CDN or runtime LLM calls required; `make dev` automatically runs initial seeding if `data/lumen.db` or `data/wellbeing.db` is missing.
-
-## Deploying to Vercel
-
-This repository includes `vercel.json`, `api/index.py` (LUMEN Student API), and `api/campus.py` (optional standalone Campus Portal entrypoint):
-
-1. Import `https://github.com/ananyamarghade/LUMEN-Campus-Support` into Vercel as a Vite/Python project (root directory `.`). Vercel reads `vercel.json`, builds `frontend/dist`, and deploys `/v1/*` and `/health` via `api/index.py`.
-2. **Demo mode on Vercel**: When `VERCEL=1` is present and no external DB URL is supplied, SQLite files and keys use `/tmp/lumen_data` and auto-seed the demo student/wellbeing data on cold start (ephemeral per serverless instance).
-3. **Persistent deployment env vars (recommended)**: Configure `LUMEN_DATABASE_URL`, `LUMEN_WELLBEING_DB_URL` (Postgres), `LUMEN_WELLBEING_FERNET_KEY`, `LUMEN_SESSION_SECRET`, `LUMEN_WEBHOOK_SECRET`, and `COOKIE_SECURE=true` in Vercel Project Settings.
-4. **Campus Portal**: Deploy `apps/campus_lms` either locally via `make dev` or as a second Vercel Python project pointing to `api/campus.py`, then set `CAMPUS_LMS_URL` and `LUMEN_API_URL` between the two projects.
-
-## Role Matrix (`backend/config/policy_matrix.yaml`)
-
-| Role | Portal | Allowed Capabilities | Strict Isolation & Redlines |
+| Dimension | Static Cutoff Alerts | Opaque Predictive Tools | LUMEN |
 | --- | --- | --- | --- |
-| `student` | Student App (`5173`) | Home check-in, Academic Health, Action Plan, My Progress, Privacy Centre (consent/export/delete), Context Capsules, urgent request button, Integrations | Cannot sign in to Campus Portal (`403`); sees only personal baseline & records |
-| `instructor` | Campus (`/console`) | Courses, Gradebook, Assignments, Attendance, Activity, simulated week clock, webhook delivery trigger | Zero access to support requests, check-ins, officer reviews, or on-call queues |
-| `desk_staff` / `services_staff` | Campus (`/desk`) | Filter & triage own desk queue, view attached Context Capsule sections, encrypted desk-only internal notes, follow-up due dates, redirect across desks, close with outcome | Cross-desk requests return `403`; zero access to check-in answers or other desks' notes |
-| `support_officer` | Campus (`/officer`) | Review explicitly requested contact or `officer_review`-consented sharp academic changes with evidence & rivals; Approve (creates `CAS-` desk case), Redirect, or Dismiss with reason | Never sees individual check-in answers, encrypted notes, or substance-use explanations |
-| `on_call_responder` | Campus (`/oncall`) | Triage urgent help requests (`Acknowledge`, `Escalate`, `Close`, action note) | Sees contact reference, request timestamp, and status only; zero academic/check-in data |
-| `services_manager` | Campus (`/desk/insights`, `/desk`) | Aggregate per-desk counts, open >7d, median first-response/close days, closure answer breakdown, CSV export, audit log | Breakdowns under `5` suppressed (`Not enough requests to show`); zero student identities |
-| `campus_admin` / `admin` | Campus (`/admin`) | OAuth grant revocation, webhook pause/resume/retry, user/role upsert, audit log, retention job status/run | Blocked (`403`) from reading individual request contents, notes, or check-in answers |
+| **Baseline Reference** | Fixed cutoffs (e.g. `< 40%` marks, `< 75%` attendance) | Peer averages and demographic covariates | **Each student's own history** (`median / MAD + EWMA + CUSUM`) |
+| **Early Shift Detection** | Misses a student dropping from `84%` to `66%` | Emits probability scores without clear causes | Catches sustained personal shifts in marks, load timing, attendance, and wellbeing |
+| **Explanation** | Generic flag | Feature attribution weights | Two-sided **Evidence Ledger** (`supports`, `argues against`, `why not rival`) |
+| **Student Control** | Staff-initiated escalation | Automated alert routing | One clarifying question (`You told us`), **Recovery Runway**, and revocable **Context Capsule** |
+| **AI & Clinical Boundary** | N/A | Often infers from free text or activity logs | **Zero ML, zero LLMs, zero note scanning, zero peer comparisons** |
 
-## What Is Demo Data & Adapter Status
+---
 
-- **Demo Data (Seeded via Campus LMS & Services, never hardcoded in UI/engine)**: 15 demo students (`DEMO_ACCOUNTS.md`, gitignored), 4 courses, assessments, submissions, attendance, weekly activity, check-in histories, and seeded support requests are loaded dynamically by `make seed` / `make reset`. Credentials live in `DEMO_ACCOUNTS.md` and never appear on login screens.
-- **Demo Case-Management Stand-In**: The Campus Student Services portal (`/desk`, `/officer`, `/oncall`, `/desk/insights`) is a local demonstration desk standing in for an external institutional case-management platform, named honestly in the Integrations view and documentation.
-- **Grievance Routing**: Ragging and harassment concerns route to an external Campus Grievance Cell entry in `backend/config/helplines.yaml` rather than being modelled as a Student Services desk.
-- `DemoCampusLmsAdapter` (`campus_lms`): Full OAuth consent/token exchange, paginated REST sync with `since` cursors, and live HMAC-SHA256 webhooks against `apps/campus_lms`.
-- `CanvasFormatRestAdapter` (`canvas_rest`) and `MoodleWebServiceAdapter` (`moodle_ws`): Configurable base URL and token with JSON mapping specs in `backend/config/mappings/`. **Note:** Adapters for Canvas and Moodle formats are tested against recorded fixture payloads only.
-- `CsvAdapter` (`csv_upload`): CSV import with mapping preview and dead-letter capture on validation errors.
+<h2 id="2-system-architecture">2. System Architecture</h2>
 
-## Live Demo Walkthrough
+```mermaid
+flowchart LR
+    LMS["Campus LMS & Student Services (8002)"]
+    ING["Integration Layer (OAuth, Cursors, Mapping JSON, Dead Letters, HMAC Webhooks)"]
+    ACAD["Track 01: Academic Engine (lumen.db)"]
+    WELL["Track 02: Wellbeing Engine (wellbeing.db isolated)"]
+    CAP["Context Capsule Service (Expiring Token + Access Audit)"]
+    API["FastAPI + RBAC Policy Matrix (/v1 REST & SSE :8000)"]
+    UI["Student Web App (React 18 + TS + Recharts :5173)"]
 
-1. Start all services with `npm run dev` and seed via `npm run seed`.
-2. Open `http://127.0.0.1:5173/` (default persona: Aanya Sharma, initially inside her personal baseline).
-3. Open Campus LMS Instructor Console at `http://127.0.0.1:8002/console` and submit Aanya Sharma's score (`66`) on `CS301-A5` (`Query Optimization Lab`).
-4. Campus LMS emits a signed `score_posted` webhook; LUMEN recomputes her `score_ratio` CUSUM and updates her screen over SSE within seconds (`P1 Subject difficulty` in `Database Systems`, `strong`).
-5. Inspect **Academic Health** for her signal band chart, evidence ledger, and **Recovery Runway** (`Back inside your usual range at 77% or above`).
-6. Press `Ctrl+Shift+D` to open the **Presenter Console** and switch to **Rohan Verma** (`COMPOUND`: `P2` workload collision followed by `P1` in `Probability and Statistics`), **Meera Nair** (`AMBIGUOUS`, resolved by the clarifying question), or **Priya Menon** (`MULTIPLE_PERSISTENT` wellbeing findings with steady academics and a 9-day open counselling request).
+    LMS -->|"Signed Webhooks & Paginated REST"| ING
+    ING -->|"Canonical Events"| ACAD
+    UI -->|"Adaptive Weekly Check-In"| WELL
+    ACAD -->|"Steady Context & Load Link"| WELL
+    ACAD --> CAP
+    WELL -->|"Trend Statements Only (Off by Default)"| CAP
+    ACAD --> API
+    WELL --> API
+    CAP -->|"Follows Desk Redirects"| LMS
+    API -->|"Live SSE Updates"| UI
+```
 
-## Evaluation and Limitations
+### Three Architectural Foundations
 
-- **Independent Benchmark (`eval/independent_eval.py`, output in `eval/report.md`)**: Evaluates 80 independent academic archetype students across `HEALTHY`, `INCIDENT`, `INSUFFICIENT_EVIDENCE`, `P1`, `P2`, `P3`, `COMPOUND`, and `AMBIGUOUS`, plus 400 wellbeing students over 12 weeks across `steady`, `one_off_spike`, `W1`, `W2`, `W3`, `compound`, and `recovering` with missing check-in rates from `0%` to `40%`, confusion matrix, persistence ablation, and privacy checks.
-- **Personal baseline limitation**: Because LUMEN compares every signal solely against each student's own personal baseline without peer/cohort norms or demographic variables, persistently low academic scores from week 1 do not trigger CUSUM alarms (mitigated only by the low-priority academic pass-mark note).
-- **Non-clinical scope**: Self-reported check-in items are not a validated clinical or diagnostic instrument, optional encrypted notes are never scanned or analysed, and LUMEN is not monitored in real time; emergency helpline numbers in `backend/config/helplines.yaml` must be configured before deployment.
-- **Adapter scope**: Live OAuth/REST/webhook sync runs against `apps/campus_lms`; `CanvasFormatRestAdapter` and `MoodleWebServiceAdapter` are tested against recorded fixture payloads only.
+1. **Automated ingestion, never manual academic entry.** Students never type marks, attendance, or assignment timestamps. Canonical events arrive through OAuth-consented REST cursors, CSV imports with mapping preview, or HMAC-SHA256 verified webhooks.
+2. **Strict data separation by design.** Academic data (`lumen.db`) and self-reported wellbeing check-ins (`wellbeing.db`) live in separate databases. No staff endpoint can query check-in ratings or encrypted notes.
+3. **Configuration over code.** Engine parameters, patterns, actions, clarifying questions, wording templates, reading-level constraints, campus desks, helpline contacts, and role permissions live in declarative files under `backend/config/`.
+
+---
+
+<h2 id="3-statistical-detection-engine">3. Statistical Detection Engine</h2>
+
+<p align="center">
+  <img src="docs/assets/signal-cusum-explainer.svg" alt="How LUMEN detects personal changes, weighs rival evidence, and computes a Recovery Runway" width="100%" />
+</p>
+
+Every signal starts from a student's first 3 observations (`mu = median`, `sigma = max(1.4826 * MAD, floor)`). When outside an active alarm (`|z| < 1.0`), EWMA updates the reference smoothly (`alpha = 0.10`). Strength is always presented as a qualitative label (**weak**, **moderate**, or **strong**), never a number or percentage.
+
+### Track 01 vs Track 02 Engine Matrix
+
+| Track | Config Spec | Signals Monitored | CUSUM Calibration | Patterns & Output |
+| --- | --- | --- | --- | --- |
+| **Track 01: Academic** | `backend/config/engine.yaml`<br>`backend/config/patterns.yaml` | `score_ratio` (floor `0.05`)<br>`lateness_h` (floor `6.0`)<br>`activity_log` (floor `0.30`)<br>`attendance_rate` (floor `0.15`)<br>`load_index` (floor `5.0`) | `K = 0.5`, `H = 4.0`<br>Clears after `2` consecutive zeros | **P1 Subject difficulty** (single course)<br>**P2 Workload collision** (2+ courses + load rise)<br>**P3 Disengagement drift** (gradual drop without load spike) |
+| **Track 02: Wellbeing** | `backend/config/wellbeing_engine.yaml`<br>`backend/config/wellbeing_patterns.yaml` | Core weekly: `stress`, `connection`<br>Adaptive: `overwhelm`, `routine`<br>Opt-in: `financial_strain`<br>Process: `first_response_days`, `redirect_count`, `days_open` | `MIN_OBS = 3`, `sigma_floor = 0.5`<br>`K = 0.5`, tuned **`H = 3.5`**<br>Needs `2+` signals across `2+` consecutive check-ins | **W1 Strain building** (`stress` + `overwhelm`)<br>**W2 Pulling away** (`connection` + `routine`)<br>**W3 Support friction** (`> 7d` no reply or `2+` redirects)<br>**W4 Multiple persistent** (`2+` of `W1`–`W3`) |
+
+### Finding State Lifecycle & Clarifying Question
+
+```mermaid
+stateDiagram-v2
+    [*] --> INSUFFICIENT_EVIDENCE: "< 3 baseline points"
+    INSUFFICIENT_EVIDENCE --> HEALTHY: "Baseline ready, no alarm"
+    HEALTHY --> INCIDENT: "Single brief shift"
+    HEALTHY --> AMBIGUOUS: "Top rival margin < 0.15"
+    HEALTHY --> CLEAR: "Top pattern margin >= 0.15"
+    AMBIGUOUS --> CLEAR: "1 clarifying answer (+/- 0.20 cap)"
+    CLEAR --> COMPOUND: "2nd pattern >= 0.45 (ordered by onset)"
+    INCIDENT --> HEALTHY: "2 consecutive calm checks"
+    CLEAR --> HEALTHY: "Post-action recovery verified"
+```
+
+- **Context link (`W1` + `P2`)**: When wellbeing strain begins within 1 week of an academic workload spike, LUMEN notes *"These happened in the same weeks"* without ever claiming causation.
+- **Recovery Runway**: Calculates plain weighted arithmetic from the course grading scheme so a student can drag a target score and see *"Back inside your usual range at 77% or above"* (explicitly labelled a planning calculation).
+
+---
+
+<h2 id="4-privacy-and-one-story-every-desk">4. Privacy and One Story, Every Desk</h2>
+
+<p align="center">
+  <img src="docs/assets/privacy-capsule-flow.svg" alt="Isolated wellbeing database, student-controlled Context Capsule, and cross-desk redirect access log" width="100%" />
+</p>
+
+> [!IMPORTANT]
+> **Consent, Data Minimisation & Safety (Not Legal Advice):** The safeguards below describe engineering architecture, **not legal advice**. LUMEN is **not monitored in real time** and is not a clinical assessment tool. Every page shows *"Need to talk to someone now?"* linked to `backend/config/helplines.yaml` (left unpopulated by default so institutions supply real phone numbers; ragging and harassment concerns route externally to the Campus Grievance Cell).
+
+### How Student Support Requests Flow Without Repeating Your Story
+
+```mermaid
+sequenceDiagram
+    participant S as Student
+    participant C as Context Capsule
+    participant D1 as Desk 1 (e.g. Academic Flexibility)
+    participant D2 as Desk 2 (Student Affairs)
+    participant M as Services Manager
+
+    S->>C: Selects sections (wellbeing trend OFF by default)
+    S->>D1: Submits request with Capsule attached
+    D1-->>S: Opens ticked sections (Access Log records Desk 1)
+    D1->>D2: Redirects case to Student Affairs
+    Note over C,D2: Same Capsule follows automatically
+    D2-->>S: Opens ticked sections (Access Log records Desk 2)
+    D2->>S: Resolves request -> Triggers closure question
+    S-->>D2: "Partly" or "No" reopens & alerts desk
+    M-->>D1: Views aggregate medians (breakdowns < 5 suppressed)
+```
+
+| Privacy Mechanism | Engineering Control |
+| --- | --- |
+| **Isolated Storage (`wellbeing.db`)** | Academic LMS records (`lumen.db`) and self-reported check-ins live in separate databases. |
+| **Adaptive Minimal Questions** | Only `stress` and `connection` appear weekly; `overwhelm` and `routine` appear only on a `>= 1` point shift, an open finding, or every 4th check-in. Every item offers `Prefer not to say`, and skipped weeks stay `NULL` with zero penalties or streaks. |
+| **Fernet Notes, Zero Text Scanning** | Optional notes are encrypted with `LUMEN_WELLBEING_FERNET_KEY` before DB insert and never scanned for keywords or sentiment. |
+| **Revoke = Delete** | Four consent scopes (`checkins`, `support_request_sharing`, `capsule_sharing`, `staff_contact_suggestion` default off). Revoking any scope deletes its stored data. |
+| **Retention & Audit Log** | `WELLBEING_RETENTION_DAYS` (`180` default) removes aged records via `backend/app/wellbeing/retention.py`; staff reads write to `wellbeing_audit_log`. |
+
+---
+
+<h2 id="5-roles-and-campus-desks">5. Roles and Campus Desks</h2>
+
+Every endpoint and role boundary is declared in [backend/config/policy_matrix.yaml](backend/config/policy_matrix.yaml) and enforced across a parametrized RBAC test suite.
+
+| Role | Surface | Allowed Actions | Hard Isolation Boundary |
+| --- | --- | --- | --- |
+| `student` | Student App (`5173`) | Adaptive check-in, Academic Health, Action Plan (`Your options`), My Progress, Privacy Centre (consent/export/delete), Context Capsules, Urgent help, Integrations | Blocked from Campus Portal (`403`); sees only personal trends & records |
+| `instructor` | Campus (`/console`) | Courses, Gradebook, Assignments, Attendance, Activity, simulated week clock, live webhook trigger | Zero access to support requests, check-ins, officer reviews, or on-call queues |
+| `desk_staff` / `services_staff` | Campus (`/desk`) | Triage own desk queue, view ticked Context Capsule sections, desk-only encrypted internal notes, follow-up due dates, redirect across desks, close with outcome | Cross-desk requests return `403`; zero access to check-in answers or other desks' notes |
+| `support_officer` | Campus (`/officer`) | Review explicitly requested contact or `officer_review`-consented sharp academic shifts with evidence & rivals; Approve (`CAS-` case), Redirect, or Dismiss with required reason | Never views check-in ratings, notes, or inferred substance explanations |
+| `on_call_responder` | Campus (`/oncall`) | Triage urgent help requests (`Acknowledge` with name & timestamp, `Escalate`, `Close`) | Sees contact reference, request timestamp, and status only |
+| `services_manager` | Campus (`/desk/insights`) | Aggregate wait/close medians, open `> 7d` counts, closure answer breakdown, CSV export, audit log | Breakdowns under `5` suppressed (`Not enough requests to show`); zero student identities |
+| `campus_admin` / `admin` | Campus (`/admin`) | OAuth grant revocation, webhook retry/pause/resume, user/role upsert, audit log, retention job runner | Blocked (`403`) from reading request contents, notes, or check-in answers |
+
+**Config-Driven Desks (`backend/config/desks.yaml`):** `Counselling` *(only desk accepting optional `A habit I want help with`)* · `Student Affairs` · `Financial Aid` · `Hostel Welfare` · `Career Mentor` · `Communication Lab` · `Academic Flexibility` · `Faculty Mentor`. *(The Campus Student Services desk serves locally as a stand-in for an external institutional case-management workflow.)*
+
+---
+
+<h2 id="6-quick-start-and-live-demo">6. Quick Start and Live Demo</h2>
+
+### Commands
+
+| Command | Purpose |
+| --- | --- |
+| `make dev` / `npm run dev` | Starts Campus LMS (`8002`), LUMEN API (`8000`), and Student App (`5173`) — auto-seeds on first launch |
+| `make seed` / `npm run seed` | Seeds all demo students via Campus LMS OAuth + paginated REST sync and writes credentials to `DEMO_ACCOUNTS.md` (gitignored) |
+| `make reset` / `npm run reset` | Clears `campus_lms.db`, `lumen.db`, and `wellbeing.db` and re-seeds cleanly in under 10 seconds |
+| `make test` / `npm test` | Runs full pytest suite and independent evaluation (`eval/run_eval.py` &rarr; `eval/report.md`) |
+| `make verify` / `npm run verify` | Runs comment, UI-string, helpline, readability, and hardcoding gates + pytest + eval + `tsc --noEmit && vite build` |
+| `python scripts/verify_playwright.py` | Captures `390px`, `768px`, and `1280px` screenshots across personas + runs Deque `axe` WCAG 2A/AA + multi-role E2E flows |
+| `python scripts/generate_api_client.py` | Regenerates `frontend/src/api.generated.ts` from FastAPI's OpenAPI spec |
+
+### 60-Second Live Webhook & Persona Tour
+
+| Step | Action | What Happens Live |
+| --- | --- | --- |
+| **1** | Run `npm run dev` and open `http://127.0.0.1:5173/` | Sign in from `DEMO_ACCOUNTS.md` as **Aanya Sharma** (initially inside her usual range) |
+| **2** | Open Campus LMS Instructor Console (`http://127.0.0.1:8002/console`) | Post Aanya's 5th score (`66`) on `CS301-A5` (`Query Optimization Lab`) |
+| **3** | Watch Student App update over SSE within seconds | `score_posted` webhook triggers `P1 Subject difficulty` (**strong**) + **Recovery Runway** (`77% or above`) |
+| **4** | Press `Ctrl+Shift+D` to switch personas in the **Presenter Console** | Inspect **Rohan** (`COMPOUND` `P2` + `P1` + context link), **Meera** (`AMBIGUOUS` question), **Priya** (`W1+W2+W3` + urgent button), **Sneha** (`Family or money` options), **Arjun**, and **Rahul** (`officer_review`) |
+
+---
+
+<h2 id="7-deploying-to-vercel">7. Deploying to Vercel</h2>
+
+This repository ships ready for direct import into Vercel via `vercel.json`, `api/index.py`, and `api/campus.py`:
+
+1. Import **`https://github.com/ananyamarghade/LUMEN-Campus-Support`** into Vercel with Root Directory `.`.
+2. Vercel builds `frontend/dist` and mounts LUMEN's FastAPI backend (`/v1/*`, `/capsule/*`, `/health`) on `api/index.py`.
+3. **Zero-Config Cold-Start Demo**: When `VERCEL=1` is present without external DB URLs, SQLite databases and runtime secrets initialize inside `/tmp/lumen_data` and auto-seed on cold start *(ephemeral per serverless instance)*.
+4. **Persistent Production Config (Recommended)**: Set `LUMEN_DATABASE_URL`, `LUMEN_WELLBEING_DB_URL`, `LUMEN_WELLBEING_FERNET_KEY`, `LUMEN_SESSION_SECRET`, `LUMEN_WEBHOOK_SECRET`, and `COOKIE_SECURE=true`. Deploy `api/campus.py` separately if you also want the standalone Campus Portal hosted alongside `CAMPUS_LMS_URL` / `LUMEN_API_URL`.
+
+---
+
+<h2 id="8-evaluation-and-limitations">8. Adapter Status, Evaluation &amp; Limitations</h2>
+
+### Integration Adapter Status
+
+| Adapter | Integration Mechanism | Verification Scope |
+| --- | --- | --- |
+| `DemoCampusLmsAdapter` (`campus_lms`) | OAuth consent/token, cursor pagination, HMAC-SHA256 webhooks | Live against `apps/campus_lms` |
+| `CanvasFormatRestAdapter` (`canvas_rest`) | JSON field mappings (`backend/config/mappings/`) | Verified against **recorded fixture payloads only** |
+| `MoodleWebServiceAdapter` (`moodle_ws`) | JSON field mappings (`backend/config/mappings/`) | Verified against **recorded fixture payloads only** |
+| `CsvAdapter` (`csv_upload`) | Column mapping preview + dead-letter replay | Live CSV upload + validation suite |
+
+### Verified Benchmark Results (`eval/run_eval.py` &rarr; `eval/report.md`)
+
+| Benchmark | Measured Output |
+| --- | --- |
+| **Academic Independent Eval (80 students)** | **`100.0%`** pattern accuracy (50 pattern cases) vs **`20.0%`** static cutoff (`<40%` marks or `<75%` attendance); **`0.0%`** false positives across 20 healthy/incident cases |
+| **Action vs No-Action Control Arm (20 matched P1 pairs)** | **`100.0%` RECOVERING** (Action Arm) vs **`0.0%` RECOVERING** (`20/20` flat/worsening in No-Action Control Arm) |
+| **Wellbeing Benchmark (400 students, 12 weeks, `0%–40%` missing)** | **`0.0%`** steady and spike false-finding rates at `H = 3.5` |
+| **Persistence Rule Ablation** | **`0.0%`** false findings with 2-check-in persistence vs **`46.15%`** without it |
+
+### Honest Limitations
+
+- **Evaluation Scope & Assumptions**: As stated verbatim in `eval/report.md`, evaluation cohorts share system assumptions about how academic difficulty and strain unfold; metrics confirm internal consistency and robustness, not validated real-world accuracy.
+- **Persistent Low Baseline**: Because signals evaluate shifts relative to each student's *own* history, students whose marks begin low from week 1 do not produce CUSUM shifts (mitigated on academics by a low-priority pass-mark safety note).
+- **Non-Clinical, Non-Real-Time Scope**: Check-in items are not a clinical instrument, notes are never scanned, and emergency numbers in `backend/config/helplines.yaml` must be supplied before real deployment.
+- **Fixture-Only External LMS Connectors**: `CanvasFormatRestAdapter` and `MoodleWebServiceAdapter` are tested against recorded fixture payloads only.
+
+<details>
+<summary><strong>Repository Map &amp; Automated Verification Gates</strong></summary>
+
+```text
+lumen/
+├── api/                 Vercel serverless entrypoints (index.py, campus.py)
+├── apps/campus_lms/     Campus LMS, Instructor Console, Services Desks, Officer, On-Call & Admin
+├── backend/
+│   ├── app/             FastAPI REST/SSE, adapters, academic engine, wellbeing engine, policy RBAC
+│   ├── config/          engine.yaml, patterns.yaml, wellbeing_*.yaml, desks.yaml, helplines.yaml, templates.yaml, policy_matrix.yaml
+│   └── tests/           Unit, integration, RBAC matrix, second-dataset, clock-advance & empty-DB tests
+├── docs/assets/         Vector diagrams rendered inside README.md
+├── eval/                Independent generators, static-baseline & no-action comparisons, Playwright screenshots, report.md
+├── frontend/            React 18 + TypeScript strict + Vite + Tailwind + Recharts + offline @fontsource fonts
+└── scripts/             check_no_comments, check_ui_strings, check_helplines, check_readability, check_hardcoding, verify_playwright
+```
+
+- **Zero code comments**: Enforced across Python, TypeScript, CSS, YAML, and SQL (`scripts/check_no_comments.py`).
+- **Zero forbidden wording or filler copy**: Enforced across frontend source & backend templates (`scripts/check_ui_strings.py`).
+- **Student readability cap**: Max `18` words/sentence and Flesch-Kincaid grade `<= 8.0` (`scripts/check_readability.py`).
+- **Zero hardcoding**: Persona names, literal dates, fixture imports, and non-allowlisted literals blocked (`scripts/check_hardcoding.py`).
+- **Offline-first fonts & accessibility**: Bundled `@fontsource/sora` & `@fontsource/inter`, verified across `390px`, `768px`, and `1280px` with Deque `axe-core` WCAG 2A/AA.
+
+</details>

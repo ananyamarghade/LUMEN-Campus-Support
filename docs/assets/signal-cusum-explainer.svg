@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 400" width="1160" height="400" role="img" aria-label="How LUMEN detects personal changes, explains evidence, and builds a Recovery Runway">
+  <defs>
+    <marker id="arrowHead" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0B2A3A"/>
+    </marker>
+  </defs>
+  <rect width="1160" height="400" rx="16" fill="#F7F9F8" stroke="#DCE4E1" stroke-width="1.5"/>
+
+  <text x="36" y="42" fill="#0B2A3A" font-family="Sora, Inter, Segoe UI, sans-serif" font-size="20" font-weight="700">How LUMEN Reasons: From Raw Events to a Recovery Plan</text>
+  <text x="36" y="66" fill="#475569" font-family="Inter, Segoe UI, sans-serif" font-size="14">Transparent statistical rules in YAML · Deterministic replay on the same event log · Zero peer comparison</text>
+
+  <g transform="translate(36, 92)">
+    <rect width="342" height="276" rx="12" fill="#FFFFFF" stroke="#DCE4E1" stroke-width="1.5"/>
+    <rect x="18" y="18" width="28" height="28" rx="8" fill="#0B2A3A"/>
+    <text x="32" y="37" text-anchor="middle" fill="#FFFFFF" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="700">1</text>
+    <text x="58" y="37" fill="#0B2A3A" font-family="Sora, Inter, Segoe UI, sans-serif" font-size="15" font-weight="700">Personal Range &amp; CUSUM</text>
+
+    <rect x="18" y="64" width="306" height="106" rx="8" fill="#F7F9F8" stroke="#DCE4E1"/>
+    <rect x="26" y="76" width="290" height="36" rx="4" fill="#5ED34A" fill-opacity="0.22"/>
+    <line x1="26" y1="94" x2="316" y2="94" stroke="#2F6B24" stroke-dasharray="3 3" stroke-width="1.2"/>
+    <text x="32" y="90" fill="#2F6B24" font-family="Inter, Segoe UI, sans-serif" font-size="10" font-weight="600">Personal median + MAD band</text>
+
+    <line x1="208" y1="70" x2="208" y2="162" stroke="#B7791F" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <text x="214" y="156" fill="#92400E" font-family="Inter, Segoe UI, sans-serif" font-size="10" font-weight="600">Onset</text>
+
+    <polyline points="40,92 94,98 148,90 208,124 276,144" fill="none" stroke="#0B2A3A" stroke-width="2.5"/>
+    <circle cx="40" cy="92" r="4" fill="#0B2A3A"/>
+    <circle cx="94" cy="98" r="4" fill="#0B2A3A"/>
+    <circle cx="148" cy="90" r="4" fill="#0B2A3A"/>
+    <circle cx="208" cy="124" r="4" fill="#B7791F"/>
+    <circle cx="276" cy="144" r="4.5" fill="#B7791F"/>
+
+    <text x="18" y="196" fill="#0B2A3A" font-family="Inter, Segoe UI, sans-serif" font-size="12.5" font-weight="600">EWMA gate keeps steady noise calm</text>
+    <text x="18" y="218" fill="#475569" font-family="Inter, Segoe UI, sans-serif" font-size="12">• Academic: K=0.5, H=4.0 across 5 signals</text>
+    <text x="18" y="238" fill="#475569" font-family="Inter, Segoe UI, sans-serif" font-size="12">• Wellbeing: K=0.5, H=3.5 (no spike alarms)</text>
+    <text x="18" y="258" fill="#475569" font-family="Inter, Segoe UI, sans-serif" font-size="12">• Missing check-in weeks stay blank gaps</text>
+  </g>
+
+  <path d="M 386 230 L 404 230" stroke="#0B2A3A" stroke-width="2" marker-end="url(#arrowHead)"/>
+
+  <g transform="translate(409, 92)">
+    <rect width="342" height="276" rx="12" fill="#FFFFFF" stroke="#DCE4E1" stroke-width="1.5"/>
+    <rect x="18" y="18" width="28" height="28" rx="8" fill="#2B6CB0"/>
+    <text x="32" y="37" text-anchor="middle" fill="#FFFFFF" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="700">2</text>
+    <text x="58" y="37" fill="#0B2A3A" font-family="Sora, Inter, Segoe UI, sans-serif" font-size="15" font-weight="700">Evidence &amp; Rival Check</text>
+
+    <rect x="18" y="64" width="148" height="106" rx="8" fill="#ECFDF5" stroke="#A7F3D0"/>
+    <text x="28" y="84" fill="#065F46" font-family="Inter, Segoe UI, sans-serif" font-size="11.5" font-weight="700">Supports this</text>
+    <text x="28" y="106" fill="#0B2A3A" font-family="Inter, Segoe UI, sans-serif" font-size="11">• Score drop in class</text>
+    <text x="28" y="124" fill="#0B2A3A" font-family="Inter, Segoe UI, sans-serif" font-size="11">• Still turning in early</text>
+    <text x="28" y="142" fill="#0B2A3A" font-family="Inter, Segoe UI, sans-serif" font-size="11">• Other classes steady</text>
+
+    <rect x="176" y="64" width="148" height="106" rx="8" fill="#EFF6FF" stroke="#BFDBFE"/>
+    <text x="186" y="84" fill="#1E40AF" font-family="Inter, Segoe UI, sans-serif" font-size="11.5" font-weight="700">Why not rivals?</text>
+    <text x="186" y="106" fill="#0B2A3A" font-family="Inter, Segoe UI, sans-serif" font-size="11">• P2: no load spike</text>
+    <text x="186" y="124" fill="#0B2A3A" font-family="Inter, Segoe UI, sans-serif" font-size="11">• P3: activity unchanged</text>
+    <text x="186" y="142" fill="#0B2A3A" font-family="Inter, Segoe UI, sans-serif" font-size="11">• Margin &lt; 0.15 asks 1 Q</text>
+
+    <text x="18" y="196" fill="#0B2A3A" font-family="Inter, Segoe UI, sans-serif" font-size="12.5" font-weight="600">Honest qualifiers, never black-box</text>
+    <text x="18" y="218" fill="#475569" font-family="Inter, Segoe UI, sans-serif" font-size="12">• Always phrased as "consistent with"</text>
+    <text x="18" y="238" fill="#475569" font-family="Inter, Segoe UI, sans-serif" font-size="12">• Strength shown as label only (no % score)</text>
+    <text x="18" y="258" fill="#475569" font-family="Inter, Segoe UI, sans-serif" font-size="12">• 1 clarifying answer capped at +/- 0.20</text>
+  </g>
+
+  <path d="M 756 230 L 777 230" stroke="#0B2A3A" stroke-width="2" marker-end="url(#arrowHead)"/>
+
+  <g transform="translate(782, 92)">
+    <rect width="342" height="276" rx="12" fill="#FFFFFF" stroke="#DCE4E1" stroke-width="1.5"/>
+    <rect x="18" y="18" width="28" height="28" rx="8" fill="#5ED34A"/>
+    <text x="32" y="37" text-anchor="middle" fill="#0B2A3A" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="700">3</text>
+    <text x="58" y="37" fill="#0B2A3A" font-family="Sora, Inter, Segoe UI, sans-serif" font-size="15" font-weight="700">Runway &amp; Recovery Check</text>
+
+    <rect x="18" y="64" width="306" height="106" rx="8" fill="#F7F9F8" stroke="#DCE4E1"/>
+    <text x="30" y="86" fill="#475569" font-family="Inter, Segoe UI, sans-serif" font-size="11" font-weight="600">PLANNING CALCULATION · WEIGHTED STANDING</text>
+    <rect x="30" y="102" width="282" height="14" rx="7" fill="#DCE4E1"/>
+    <rect x="30" y="102" width="218" height="14" rx="7" fill="#5ED34A"/>
+    <line x1="210" y1="96" x2="210" y2="122" stroke="#0B2A3A" stroke-width="2"/>
+    <text x="30" y="140" fill="#0B2A3A" font-family="Inter, Segoe UI, sans-serif" font-size="12" font-weight="700">Back inside your usual range at 77%+</text>
+    <text x="30" y="158" fill="#475569" font-family="Inter, Segoe UI, sans-serif" font-size="11">Target score updates standing live from weights</text>
+
+    <text x="18" y="196" fill="#0B2A3A" font-family="Inter, Segoe UI, sans-serif" font-size="12.5" font-weight="600">Action + closed-loop trend check</text>
+    <text x="18" y="218" fill="#475569" font-family="Inter, Segoe UI, sans-serif" font-size="12">• P2 sequences heaviest deadline first (14d)</text>
+    <text x="18" y="238" fill="#475569" font-family="Inter, Segoe UI, sans-serif" font-size="12">• Post-action check: "your trend since this"</text>
+    <text x="18" y="258" fill="#475569" font-family="Inter, Segoe UI, sans-serif" font-size="12">• Human option surfaced after persistence</text>
+  </g>
+</svg>
