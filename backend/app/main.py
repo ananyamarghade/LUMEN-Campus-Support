@@ -224,6 +224,7 @@ def create_app() -> FastAPI:
     @app.get("/v1/auth/session")
     def student_session_status(
         request: Request,
+        response: Response,
         authorization: str | None = Header(default=None),
         db: Session = Depends(get_db),
         wb_db: Session = Depends(get_wellbeing_db),
@@ -232,7 +233,19 @@ def create_app() -> FastAPI:
         cookie_name = str((cfg.get("auth") or {}).get("cookie_name_lumen", "lumen_session"))
         sess_cookie = request.cookies.get(cookie_name)
         if sess_cookie:
-            acc, sess = resolve_cookie_session(wb_db, sess_cookie, "GET", None, enforce_csrf=False)
+            try:
+                acc, sess = resolve_cookie_session(wb_db, sess_cookie, "GET", None, enforce_csrf=False)
+            except HTTPException as exc:
+                if exc.status_code == 401:
+                    _clear_student_cookies(response)
+                    return {
+                        "authenticated": False,
+                        "role": None,
+                        "student": None,
+                        "csrf_token": "",
+                        "expires_at": None,
+                    }
+                raise
             if acc.role != "student":
                 raise HTTPException(status_code=403, detail="role_not_permitted_for_portal")
             student = db.query(Student).filter(Student.id == acc.id).first()
@@ -258,7 +271,13 @@ def create_app() -> FastAPI:
                 "csrf_token": "",
                 "expires_at": None,
             }
-        raise HTTPException(status_code=401, detail="not_authenticated")
+        return {
+            "authenticated": False,
+            "role": None,
+            "student": None,
+            "csrf_token": "",
+            "expires_at": None,
+        }
 
     @app.get("/v1/home")
     def get_home(student: Student = Depends(require_student), db: Session = Depends(get_db)) -> dict[str, Any]:

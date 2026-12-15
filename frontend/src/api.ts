@@ -80,8 +80,8 @@ export const api = {
   getSession: () =>
     requestJson<{
       authenticated: boolean;
-      role: string;
-      student: { id: string; name: string; email: string };
+      role: string | null;
+      student: { id: string; name: string; email: string } | null;
       csrf_token: string;
       expires_at: string | null;
     }>("/v1/auth/session"),

@@ -36,6 +36,11 @@ function StudentShell() {
   const checkSession = useCallback(async () => {
     try {
       const sess = await api.getSession();
+      if (!sess.authenticated || !sess.student) {
+        setStudent(null);
+        setAuthStatus("unauthenticated");
+        return;
+      }
       const cfg = await api.getUiConfig().catch(() => null);
       setStudent(sess.student);
       if (cfg) {
