@@ -26,8 +26,10 @@ export function StudentLogin({ onLoggedIn }: StudentLoginProps) {
         setErrorText("Too many unsuccessful attempts. Sign-in is paused for 15 minutes.");
       } else if (raw.includes("role_not_permitted_for_portal")) {
         setErrorText("This portal is for student accounts only. Use the Campus Portal for staff sign-in.");
-      } else {
+      } else if (raw.includes("invalid_credentials")) {
         setErrorText("Email or password did not match an active student account.");
+      } else {
+        setErrorText("Unable to reach the student sign-in service right now. Please try again.");
       }
     } finally {
       setBusy(false);
