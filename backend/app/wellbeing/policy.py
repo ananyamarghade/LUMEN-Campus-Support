@@ -10,6 +10,9 @@ from backend.app.env_config import (
     get_login_lockout_minutes,
     get_login_max_failures,
     get_session_ttl_hours,
+    is_ephemeral_vercel_runtime,
+    sign_stateless_session_id,
+    verify_stateless_session_id,
 )
 from backend.app.wellbeing.config import load_policy_matrix_config
 from backend.app.wellbeing.db import get_wellbeing_db
@@ -123,13 +126,19 @@ def authenticate_account(
 def create_auth_session(db: Session, account: WellbeingAccount) -> AuthSession:
     now = datetime.now(timezone.utc)
     ttl_hours = get_session_ttl_hours()
+    exp = now + timedelta(hours=ttl_hours)
+    csrf_tok = secrets.token_urlsafe(24)
+    if is_ephemeral_vercel_runtime():
+        sess_id = sign_stateless_session_id(account.id, int(exp.timestamp()), csrf_tok)
+    else:
+        sess_id = f"sess_{secrets.token_urlsafe(32)}"
     sess = AuthSession(
-        id=f"sess_{secrets.token_urlsafe(32)}",
+        id=sess_id,
         account_id=account.id,
         role=account.role,
-        csrf_token=secrets.token_urlsafe(24),
+        csrf_token=csrf_tok,
         created_at=now,
-        expires_at=now + timedelta(hours=ttl_hours),
+        expires_at=exp,
         revoked_at=None,
     )
     db.add(sess)
@@ -146,6 +155,29 @@ def resolve_cookie_session(
 ) -> tuple[WellbeingAccount, AuthSession]:
     now = datetime.now(timezone.utc)
     sess = db.query(AuthSession).filter(AuthSession.id == session_id).first()
+    if sess is None and is_ephemeral_vercel_runtime():
+        verified = verify_stateless_session_id(session_id)
+        if verified is None:
+            raise HTTPException(status_code=401, detail="invalid_session")
+        account_id, exp_epoch, csrf_token = verified
+        if exp_epoch <= int(now.timestamp()):
+            raise HTTPException(status_code=401, detail="session_expired")
+        if enforce_csrf and method.upper() in UNSAFE_METHODS:
+            if not csrf_header or not hmac.compare_digest(csrf_header, csrf_token):
+                raise HTTPException(status_code=403, detail="csrf_token_invalid")
+        acc = db.query(WellbeingAccount).filter(WellbeingAccount.id == account_id).first()
+        if not acc:
+            raise HTTPException(status_code=401, detail="account_not_found")
+        stateless_sess = AuthSession(
+            id=session_id,
+            account_id=acc.id,
+            role=acc.role,
+            csrf_token=csrf_token,
+            created_at=now,
+            expires_at=datetime.fromtimestamp(exp_epoch, tz=timezone.utc),
+            revoked_at=None,
+        )
+        return acc, stateless_sess
     if not sess or sess.revoked_at is not None:
         raise HTTPException(status_code=401, detail="invalid_session")
     exp = _as_utc(sess.expires_at)

@@ -16,6 +16,9 @@ from backend.app.env_config import (
     get_login_max_failures,
     get_runtime_data_dir,
     get_session_ttl_hours,
+    is_ephemeral_vercel_runtime,
+    sign_stateless_session_id,
+    verify_stateless_session_id,
 )
 from backend.app.wellbeing.security import hash_password, verify_password
 
@@ -1091,10 +1094,14 @@ class CampusLmsStore:
     def create_campus_session(self, account: dict[str, Any]) -> dict[str, Any]:
         now_dt = datetime.now(timezone.utc)
         ttl_h = get_session_ttl_hours()
-        sess_id = f"csess_{secrets.token_urlsafe(32)}"
+        exp_dt = now_dt + timedelta(hours=ttl_h)
         csrf_tok = secrets.token_urlsafe(24)
+        if is_ephemeral_vercel_runtime():
+            sess_id = sign_stateless_session_id(account["id"], int(exp_dt.timestamp()), csrf_tok)
+        else:
+            sess_id = f"csess_{secrets.token_urlsafe(32)}"
         created = now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
-        expires = (now_dt + timedelta(hours=ttl_h)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        expires = exp_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
         with self.connect() as conn:
             conn.execute(
                 "INSERT INTO campus_sessions (id, account_id, role, department, csrf_token, created_at, expires_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)",
@@ -1120,6 +1127,25 @@ class CampusLmsStore:
             return "missing", None
         with self.connect() as conn:
             sess = conn.execute("SELECT * FROM campus_sessions WHERE id = ?", (session_id,)).fetchone()
+            if sess is None and is_ephemeral_vercel_runtime():
+                verified = verify_stateless_session_id(session_id)
+                if verified is None:
+                    return "invalid", None
+                account_id, exp_epoch, csrf_token = verified
+                if exp_epoch <= int(datetime.now(timezone.utc).timestamp()):
+                    return "expired", None
+                if enforce_csrf and method.upper() in ("POST", "PUT", "PATCH", "DELETE"):
+                    if not csrf_val or not hmac.compare_digest(csrf_val, csrf_token):
+                        return "csrf_invalid", None
+                acc = conn.execute(
+                    "SELECT id, email, name, role, department FROM campus_accounts WHERE id = ?",
+                    (account_id,),
+                ).fetchone()
+                if not acc:
+                    return "invalid", None
+                out = dict(acc)
+                out["csrf_token"] = csrf_token
+                return "ok", out
             if not sess or sess["revoked_at"] is not None:
                 return "invalid", None
             exp_dt = datetime.fromisoformat(sess["expires_at"].replace("Z", "+00:00"))

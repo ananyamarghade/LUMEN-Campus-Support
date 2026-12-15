@@ -1,10 +1,12 @@
+import base64
+import hashlib
 import os
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from cryptography.fernet import Fernet
 
-from backend.app.env_config import get_runtime_data_dir
+from backend.app.env_config import get_demo_password, get_runtime_data_dir
 
 _hasher = PasswordHasher()
 
@@ -24,6 +26,17 @@ def get_fernet() -> Fernet:
     env_key = os.environ.get("LUMEN_WELLBEING_FERNET_KEY")
     if env_key:
         return Fernet(env_key.encode("utf-8"))
+    if os.environ.get("VERCEL"):
+        seed_material = ":".join(
+            [
+                os.environ.get("VERCEL_PROJECT_ID", ""),
+                os.environ.get("VERCEL_GIT_REPO_ID", ""),
+                get_demo_password(),
+                "fernet",
+            ]
+        )
+        derived = base64.urlsafe_b64encode(hashlib.sha256(seed_material.encode("utf-8")).digest())
+        return Fernet(derived)
     key_file = get_runtime_data_dir() / ".wellbeing_fernet.key"
     if key_file.exists():
         raw_key = key_file.read_bytes().strip()

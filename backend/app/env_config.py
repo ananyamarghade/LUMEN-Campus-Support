@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import os
 import secrets
 from pathlib import Path
@@ -80,11 +82,25 @@ def get_runtime_data_dir() -> Path:
     return target
 
 
+def _vercel_derived_secret(purpose: str) -> str:
+    seed_material = ":".join(
+        [
+            os.environ.get("VERCEL_PROJECT_ID", ""),
+            os.environ.get("VERCEL_GIT_REPO_ID", ""),
+            get_demo_password(),
+            purpose,
+        ]
+    )
+    return hashlib.sha256(seed_material.encode("utf-8")).hexdigest()
+
+
 def get_webhook_secret() -> str:
     load_dotenv_once()
     val = os.environ.get("LUMEN_WEBHOOK_SECRET", "").strip()
     if val:
         return val
+    if os.environ.get("VERCEL"):
+        return _vercel_derived_secret("webhook")
     secret_file = get_runtime_data_dir() / ".webhook_secret"
     if secret_file.exists():
         return secret_file.read_text(encoding="utf-8").strip()
@@ -97,11 +113,39 @@ def get_session_secret() -> str:
     val = os.environ.get("LUMEN_SESSION_SECRET", "").strip()
     if val:
         return val
+    if os.environ.get("VERCEL"):
+        return _vercel_derived_secret("session")
     secret_file = get_runtime_data_dir() / ".session_secret"
     if secret_file.exists():
         return secret_file.read_text(encoding="utf-8").strip()
     secret_file.write_text(_EPHEMERAL_SESSION_SECRET, encoding="utf-8")
     return _EPHEMERAL_SESSION_SECRET
+
+
+def is_ephemeral_vercel_runtime() -> bool:
+    return bool(os.environ.get("VERCEL")) and not os.environ.get("LUMEN_WELLBEING_DB_URL")
+
+
+def sign_stateless_session_id(account_id: str, exp_epoch: int, csrf_token: str) -> str:
+    payload = f"sv1.{account_id}.{exp_epoch}.{csrf_token}"
+    sig = hmac.new(get_session_secret().encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{payload}.{sig}"
+
+
+def verify_stateless_session_id(session_id: str) -> tuple[str, int, str] | None:
+    parts = session_id.split(".")
+    if len(parts) != 5 or parts[0] != "sv1":
+        return None
+    _, account_id, raw_exp, csrf_token, sig = parts
+    try:
+        exp_epoch = int(raw_exp)
+    except ValueError:
+        return None
+    payload = f"sv1.{account_id}.{raw_exp}.{csrf_token}"
+    expected = hmac.new(get_session_secret().encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected):
+        return None
+    return account_id, exp_epoch, csrf_token
 
 
 def get_session_ttl_hours() -> int:
