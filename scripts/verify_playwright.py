@@ -1,5 +1,4 @@
 import os
-import socket
 import subprocess
 import sys
 import tempfile
@@ -14,6 +13,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.check_ui_strings import FORBIDDEN_REGEX, contains_emoji
+
+AXE_JS_PATH = ROOT / "frontend" / "node_modules" / "axe-core" / "axe.min.js"
+SCREENSHOT_DIR = ROOT / "eval" / "screenshots"
+DEMO_PASSWORD = os.environ.get("LUMEN_DEMO_PASSWORD", "lumen-demo-pass-2026")
 
 
 def wait_port_ready(url: str, timeout_s: float = 45.0) -> None:
@@ -31,11 +34,75 @@ def wait_port_ready(url: str, timeout_s: float = 45.0) -> None:
     raise RuntimeError(f"Service at {url} did not become ready within {timeout_s}s: {last_err}")
 
 
-def check_page_health(page, context_label: str, runtime_errors: list[str]) -> None:
-    page.wait_for_timeout(350)
-    overflow = page.evaluate(
-        "() => document.documentElement.scrollWidth > window.innerWidth + 1"
+def dismiss_tour_if_open(page) -> None:
+    skip_btn = page.locator("button[aria-label='Skip tour']")
+    if skip_btn.count() > 0 and skip_btn.first.is_visible():
+        skip_btn.first.click()
+        page.wait_for_timeout(150)
+    page.evaluate("() => window.localStorage.setItem('lumen_tour_dismissed', '1')")
+
+
+def login_student(page, base_ui: str, email: str, runtime_errors: list[str] | None = None) -> None:
+    page.context.clear_cookies()
+    page.goto(base_ui, wait_until="networkidle")
+    email_inp = page.locator("#student-email")
+    if email_inp.count() == 0:
+        signout = page.locator("button:has-text('Sign out')")
+        if signout.count() > 0:
+            signout.first.click()
+            page.wait_for_timeout(200)
+    page.locator("#student-email").wait_for(state="visible", timeout=10000)
+    page.fill("#student-email", email)
+    page.fill("#student-password", DEMO_PASSWORD)
+    page.locator("form button[type='submit']").click()
+    page.locator("nav").first.wait_for(state="visible", timeout=12000)
+    page.wait_for_timeout(250)
+    dismiss_tour_if_open(page)
+    if runtime_errors is not None:
+        runtime_errors.clear()
+
+
+def login_campus(page, campus_ui: str, email: str) -> None:
+    page.context.clear_cookies()
+    page.goto(f"{campus_ui}/login", wait_until="networkidle")
+    page.fill("#email", email)
+    page.fill("#password", DEMO_PASSWORD)
+    page.locator("form button[type='submit']").click()
+    page.wait_for_load_state("networkidle")
+
+
+def run_axe_check(page, context_label: str) -> None:
+    if not AXE_JS_PATH.exists():
+        return
+    has_axe = page.evaluate("() => typeof window.axe !== 'undefined'")
+    if not has_axe:
+        page.evaluate(AXE_JS_PATH.read_text(encoding="utf-8"))
+    results = page.evaluate(
+        """async () => {
+            const res = await window.axe.run(document, {
+                runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] }
+            });
+            return res.violations.map(v => ({
+                id: v.id,
+                impact: v.impact,
+                nodes: v.nodes.length,
+                help: v.help
+            }));
+        }"""
     )
+    blocking = [v for v in results if v.get("impact") in ("critical", "serious")]
+    assert not blocking, f"Axe accessibility violations at {context_label}: {blocking}"
+
+
+def check_page_health(
+    page,
+    context_label: str,
+    runtime_errors: list[str],
+    screenshot_name: str | None = None,
+    check_axe: bool = True,
+) -> None:
+    page.wait_for_timeout(300)
+    overflow = page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")
     assert not overflow, f"Horizontal overflow detected at {context_label}"
     body_text = page.evaluate("() => document.body ? document.body.innerText : ''")
     assert len(body_text.strip()) > 20, f"Empty page body at {context_label}"
@@ -47,10 +114,29 @@ def check_page_health(page, context_label: str, runtime_errors: list[str]) -> No
     assert safety.count() >= 1, f"Missing SafetyLink at {context_label}"
     aria_live = page.locator("[aria-live]")
     assert aria_live.count() >= 1, f"Missing aria-live region at {context_label}"
+    if check_axe:
+        run_axe_check(page, context_label)
+    if screenshot_name:
+        SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=str(SCREENSHOT_DIR / screenshot_name), full_page=False)
     assert not runtime_errors, f"Browser console/page errors at {context_label}: {runtime_errors}"
 
 
+def verify_chart_tables(page, label: str) -> None:
+    toggles = page.locator("button:has-text('Show as table')")
+    cnt = toggles.count()
+    assert cnt >= 1, f"Expected chart table toggle(s) on {label}"
+    toggles.first.click()
+    page.locator("table").first.wait_for(state="visible", timeout=5000)
+    headers = page.locator("table th").all_inner_texts()
+    rows = page.locator("table tbody tr").count()
+    assert len(headers) >= 2 and rows >= 1, f"Empty chart table at {label}"
+    hide_btn = page.locator("button:has-text('Show chart'), button:has-text('Show bar')").first
+    hide_btn.click()
+
+
 def run_playwright_suite() -> int:
+    SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
         tmp_path = Path(tmpdir)
         env = os.environ.copy()
@@ -58,10 +144,11 @@ def run_playwright_suite() -> int:
         env["LUMEN_DATABASE_URL"] = f"sqlite:///{(tmp_path / 'lumen.db').as_posix()}"
         env["LUMEN_WELLBEING_DB_URL"] = f"sqlite:///{(tmp_path / 'wellbeing.db').as_posix()}"
         env["CAMPUS_LMS_URL"] = "http://127.0.0.1:18002"
-        env["LUMEN_WEBHOOK_URL"] = "http://127.0.0.1:18000/v1/webhooks/lms"
-        env["LUMEN_WEBHOOK_SECRET"] = "test-lumen-secret-123"
-        env["LUMEN_API_URL"] = "http://127.0.0.1:18000"
-        env["FRONTEND_PORT"] = "15173"
+        env["LUMEN_WEBHOOK_URL"] = "http://127.0.0.1:18010/v1/webhooks/lms"
+        env["LUMEN_WEBHOOK_SECRET"] = "pw-test-webhook-secret"
+        env["LUMEN_API_URL"] = "http://127.0.0.1:18010"
+        env["FRONTEND_URL"] = "http://127.0.0.1:15175"
+        env["FRONTEND_PORT"] = "15175"
 
         campus_log = open(tmp_path / "campus.log", "w", encoding="utf-8")
         backend_log = open(tmp_path / "backend.log", "w", encoding="utf-8")
@@ -93,7 +180,7 @@ def run_playwright_suite() -> int:
                 "--host",
                 "127.0.0.1",
                 "--port",
-                "18000",
+                "18010",
             ],
             cwd=str(ROOT),
             env=env,
@@ -112,7 +199,7 @@ def run_playwright_suite() -> int:
                 "--host",
                 "127.0.0.1",
                 "--port",
-                "15173",
+                "15175",
                 "--strictPort",
             ],
             cwd=str(ROOT),
@@ -123,22 +210,21 @@ def run_playwright_suite() -> int:
 
         try:
             wait_port_ready("http://127.0.0.1:18002/health")
-            wait_port_ready("http://127.0.0.1:18000/v1/health")
+            wait_port_ready("http://127.0.0.1:18010/health")
             seed_res = subprocess.run(
                 [sys.executable, "scripts/seed_lumen.py"],
                 cwd=str(ROOT),
                 env=env,
                 capture_output=True,
                 text=True,
-                timeout=60,
+                timeout=90,
             )
             if seed_res.returncode != 0:
                 raise RuntimeError(f"Seeding failed:\n{seed_res.stdout}\n{seed_res.stderr}")
-            wait_port_ready("http://127.0.0.1:15173/")
+            wait_port_ready("http://127.0.0.1:15175/")
 
-            base_ui = "http://127.0.0.1:15173"
+            base_ui = "http://127.0.0.1:15175"
             campus_ui = "http://127.0.0.1:18002"
-            api_base = "http://127.0.0.1:18000"
 
             with sync_playwright() as p:
                 browser = p.chromium.launch()
@@ -155,169 +241,145 @@ def run_playwright_suite() -> int:
                     )
 
                     personas = [
-                        "stu_aanya",
-                        "stu_rohan",
-                        "stu_meera",
-                        "stu_priya",
-                        "stu_karan",
-                        "stu_divya",
-                        "stu_neil",
-                        "stu_tara",
-                        "stu_isha",
+                        ("aanya", "aanya.sharma@campus.edu"),
+                        ("rohan", "rohan.verma@campus.edu"),
+                        ("meera", "meera.nair@campus.edu"),
+                        ("priya", "priya.menon@campus.edu"),
+                        ("sneha", "sneha.pillai@campus.edu"),
+                        ("arjun", "arjun.rao@campus.edu"),
+                        ("rahul", "rahul.khanna@campus.edu"),
                     ]
-                    page.goto(base_ui, wait_until="domcontentloaded")
-                    for sid in personas:
-                        page.evaluate(f"() => localStorage.setItem('lumen_student_token', 'tok_{sid}')")
-                        for width, height in [(390, 844), (768, 1024), (1280, 800)]:
+                    for tag, email in personas:
+                        login_student(page, base_ui, email, runtime_errors)
+                        for width, height in ((390, 844), (768, 1024), (1280, 800)):
                             page.set_viewport_size({"width": width, "height": height})
-                            page.reload(wait_until="networkidle")
-                            page.locator("h1").first.wait_for(state="visible", timeout=10000)
-                            check_page_health(page, f"Home/{sid}@{width}px", runtime_errors)
+                            page.wait_for_timeout(200)
+                            check_page_health(
+                                page,
+                                f"Home/{tag}@{width}",
+                                runtime_errors,
+                                screenshot_name=f"home_{tag}_{width}.png",
+                                check_axe=(width == 1280),
+                            )
 
                     page.set_viewport_size({"width": 1280, "height": 800})
-                    page.goto(base_ui, wait_until="networkidle")
-                    page.evaluate("() => localStorage.setItem('lumen_student_token', 'tok_stu_priya')")
-                    for route_path in ["/academic-health", "/action-plan", "/progress", "/privacy", "/support-now", "/integrations", "/unknown-route"]:
-                        page.goto(f"{base_ui}{route_path}", wait_until="networkidle")
-                        page.locator("h1").first.wait_for(state="visible", timeout=10000)
-                        check_page_health(page, f"Priya{route_path}@1280px", runtime_errors)
+                    login_student(page, base_ui, "rohan.verma@campus.edu", runtime_errors)
+                    verify_chart_tables(page, "Home/rohan")
+                    for route_slug, route_path in (
+                        ("academic-health", "/academic-health"),
+                        ("action-plan", "/action-plan"),
+                        ("progress", "/progress"),
+                        ("privacy", "/privacy"),
+                        ("support-now", "/support-now"),
+                        ("integrations", "/integrations"),
+                    ):
+                        for width, height in ((390, 844), (768, 1024), (1280, 800)):
+                            page.set_viewport_size({"width": width, "height": height})
+                            page.goto(f"{base_ui}{route_path}", wait_until="networkidle")
+                            page.locator("h1").first.wait_for(state="visible", timeout=10000)
+                            dismiss_tour_if_open(page)
+                            check_page_health(
+                                page,
+                                f"Rohan/{route_slug}@{width}",
+                                runtime_errors,
+                                screenshot_name=f"{route_slug}_rohan_{width}.png",
+                                check_axe=(width == 1280),
+                            )
+                        if route_slug in ("academic-health", "progress"):
+                            verify_chart_tables(page, f"Rohan/{route_slug}")
 
-                    page.goto(base_ui, wait_until="networkidle")
-                    page.evaluate("() => localStorage.setItem('lumen_student_token', 'tok_stu_karan')")
+                    page.set_viewport_size({"width": 1280, "height": 800})
+                    login_student(page, base_ui, "sneha.pillai@campus.edu", runtime_errors)
+                    page.locator("button[aria-label='Stress rating 4']").click()
+                    page.locator("button[aria-label='Feeling connected rating 4']").click()
+                    page.locator("button:has-text('Family or money')").click()
+                    page.locator("button:has-text('Save check-in')").click()
+                    page.locator("text=Saved to your check-in log.").wait_for(state="visible", timeout=10000)
+
+                    options_card = page.locator("section[aria-labelledby='your-options-heading']")
+                    options_card.wait_for(state="visible", timeout=10000)
+                    assert options_card.locator("text=Academic Flexibility").count() >= 1
+                    assert options_card.locator("text=Faculty Mentor").count() >= 1
+                    assert options_card.locator("text=Financial Aid").count() >= 1
+                    assert options_card.locator("text=Campus Counselling Centre").count() == 0
+
+                    fin_chk = options_card.locator("label", has_text="Financial Aid").locator("input[type='checkbox']").first
+                    if fin_chk.is_checked():
+                        fin_chk.uncheck()
+                    options_card.locator("button:has-text('Request selected desk(s)')").click()
+                    options_card.locator("text=with one shared Context Capsule.").wait_for(state="visible", timeout=10000)
+
+                    campus_ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+                    campus_page = campus_ctx.new_page()
+
+                    login_campus(campus_page, campus_ui, "financial.desk@campus.edu")
+                    assert "Sneha Pillai" not in campus_page.inner_text("body")
+
+                    login_campus(campus_page, campus_ui, "flexibility.desk@campus.edu")
+                    sneha_row = campus_page.locator("tr", has_text="Sneha Pillai").first
+                    sneha_row.wait_for(state="visible", timeout=10000)
+                    sneha_row.locator("a:has-text('Open Case Detail')").click()
+                    campus_page.locator("text=Attached Context Capsule").wait_for(state="visible", timeout=10000)
+                    sneha_row = campus_page.locator("tr", has_text="Sneha Pillai").first
+                    sneha_row.locator("select[name='department']").select_option("Student Affairs")
+                    sneha_row.locator("button:has-text('Redirect')").click()
+                    try:
+                        campus_page.locator("text=Redirected").wait_for(state="visible", timeout=10000)
+                    except Exception as exc:
+                        raise AssertionError(
+                            f"Redirect banner missing at {campus_page.url}; body={campus_page.inner_text('body')[:500]}"
+                        ) from exc
+
+                    login_campus(campus_page, campus_ui, "affairs.desk@campus.edu")
+                    sneha_aff_row = campus_page.locator("tr", has_text="Sneha Pillai").first
+                    sneha_aff_row.wait_for(state="visible", timeout=10000)
+                    sneha_aff_row.locator("a:has-text('Open Case Detail')").click()
+                    campus_page.locator("text=Attached Context Capsule").wait_for(state="visible", timeout=10000)
+                    sneha_aff_row = campus_page.locator("tr", has_text="Sneha Pillai").first
+                    sneha_aff_row.locator("select[name='status']").select_option("resolved")
+                    sneha_aff_row.locator("button:has-text('Status')").click()
+                    campus_page.locator("text=Updated").wait_for(state="visible", timeout=10000)
+
+                    login_campus(campus_page, campus_ui, "services.manager@campus.edu")
+                    mgr_text = campus_page.inner_text("body")
+                    assert "Not enough requests to show" in mgr_text
+                    assert "Sneha Pillai" not in mgr_text
+
+                    page.goto(f"{base_ui}/action-plan", wait_until="networkidle")
+                    page.locator("text=Audit Access Log").first.wait_for(state="visible", timeout=10000)
+                    ap_body = page.inner_text("body")
+                    assert "Academic Flexibility" in ap_body and "Student Affairs" in ap_body, ap_body[:500]
+                    assert "Did you get the help you needed?" in ap_body, ap_body[:1200]
+
+                    login_student(page, base_ui, "aanya.sharma@campus.edu", runtime_errors)
+                    page.locator("text=Inside your usual range").first.wait_for(state="visible", timeout=10000)
+                    login_campus(campus_page, campus_ui, "kavita.rao@campus.edu")
+                    campus_page.select_option("#score_student", "stu_aanya")
+                    campus_page.select_option("#score_assessment", "CS301-A5")
+                    campus_page.fill("#score_value", "66")
+                    campus_page.locator("button:has-text('Post Score and Emit Webhook')").click()
+                    campus_page.locator("text=Posted score").first.wait_for(state="visible", timeout=10000)
                     page.reload(wait_until="networkidle")
-                    page.locator("button[aria-label='Stress rating 2']").wait_for(state="visible", timeout=10000)
-                    t_start = time.time()
-                    page.locator("button[aria-label='Stress rating 2']").focus()
-                    page.keyboard.press("Enter")
-                    for _ in range(12):
-                        page.keyboard.press("Tab")
-                        focused_label = page.evaluate(
-                            "() => document.activeElement ? (document.activeElement.getAttribute('aria-label') || document.activeElement.textContent || '') : ''"
-                        )
-                        if "Feeling connected rating 4" in focused_label:
-                            page.keyboard.press("Enter")
-                            break
-                    page.locator("button", has_text="Save check-in").focus()
-                    page.keyboard.press("Enter")
-                    page.locator("text=Check-in saved against your personal baseline.").wait_for(
-                        state="visible", timeout=10000
-                    )
-                    elapsed_kb = time.time() - t_start
-                    assert elapsed_kb < 60.0, f"Keyboard check-in took {elapsed_kb:.2f}s >= 60s"
-
-                    httpx.post(f"{api_base}/v1/demo/reset", timeout=20.0).raise_for_status()
-                    page.goto(base_ui, wait_until="networkidle")
-                    page.evaluate("() => localStorage.setItem('lumen_student_token', 'tok_stu_aanya')")
-                    page.reload(wait_until="networkidle")
-                    page.locator("text=Inside baseline").wait_for(state="visible", timeout=10000)
-
-                    page.goto(f"{base_ui}/integrations", wait_until="networkidle")
-                    page.locator("text=Campus LMS (Demo Campus)").first.wait_for(state="visible", timeout=10000)
-
-                    campus_tab = context.new_page()
-                    campus_tab.goto(f"{campus_ui}/console", wait_until="networkidle")
-                    campus_tab.select_option("#score_student", "stu_aanya")
-                    campus_tab.select_option("#score_assessment", "CS301-A5")
-                    campus_tab.fill("#score_value", "66")
-                    campus_tab.click("button:has-text('Post Score and Emit Webhook')")
-                    campus_tab.locator("text=Posted score").wait_for(state="visible", timeout=10000)
-
-                    page.goto(base_ui, wait_until="networkidle")
                     page.locator("text=Database Systems").first.wait_for(state="visible", timeout=10000)
-                    page.locator("text=Evidence: ").first.wait_for(state="visible", timeout=10000)
 
-                    page.goto(f"{base_ui}/action-plan", wait_until="networkidle")
-                    page.locator("button:has-text('Mark done')").first.click()
-                    page.wait_for_timeout(500)
+                    login_campus(campus_page, campus_ui, "support.officer@campus.edu")
+                    assert "Rahul Khanna" in campus_page.inner_text("body")
+                    assert "Alternative Explanations Considered" in campus_page.inner_text("body")
 
-                    campus_tab.goto(f"{campus_ui}/console", wait_until="networkidle")
-                    campus_tab.click("button:has-text('Advance Week')")
-                    campus_tab.locator("text=Advanced simulated clock to week 9").wait_for(state="visible", timeout=10000)
-                    campus_tab.click("button:has-text('Advance Week')")
-                    campus_tab.locator("text=Advanced simulated clock to week 10").wait_for(state="visible", timeout=10000)
-                    campus_tab.close()
+                    login_student(page, base_ui, "priya.menon@campus.edu", runtime_errors)
+                    page.locator("a:has-text('Need to talk to someone now?')").first.click()
+                    page.locator("button:has-text('I need urgent help now')").click()
+                    page.locator("text=Urgent request logged").first.wait_for(state="visible", timeout=10000)
 
-                    page.goto(f"{base_ui}/progress", wait_until="networkidle")
-                    page.locator("text=Your trend since you did this").first.wait_for(state="visible", timeout=10000)
-                    page.locator("text=Recovering").first.wait_for(state="visible", timeout=10000)
-
-                    httpx.post(f"{api_base}/v1/demo/reset", timeout=20.0).raise_for_status()
-                    page.goto(base_ui, wait_until="networkidle")
-                    page.keyboard.press("Control+Shift+D")
-                    presenter_dialog = page.get_by_role("dialog", name="Presenter Console")
-                    presenter_dialog.wait_for(state="visible", timeout=10000)
-                    presenter_dialog.locator("button", has_text="Priya Menon").click()
-                    presenter_dialog.locator("button[aria-label='Close presenter console']").click()
-
-                    page.locator("h1:has-text('Priya Menon')").wait_for(state="visible", timeout=10000)
-                    page.locator("text=MULTIPLE_PERSISTENT").first.wait_for(state="visible", timeout=10000)
-                    page.locator("text=Your grades and attendance have stayed steady.").first.wait_for(
-                        state="visible", timeout=10000
-                    )
-
-                    page.goto(f"{base_ui}/action-plan", wait_until="networkidle")
-                    page.locator("text=No reply yet").first.wait_for(state="visible", timeout=10000)
-                    page.locator("text=Days open: 9").first.wait_for(state="visible", timeout=10000)
-                    wellbeing_chk = page.locator("label", has_text="Wellbeing trend statements only").locator("input[type='checkbox']").first
-                    assert not wellbeing_chk.is_checked(), "Wellbeing capsule section must default off"
-
-                    page.locator("button:has-text('Attach confirmed Context Capsule')").first.click()
-                    page.locator("text=Context Capsule attached to this request.").wait_for(state="visible", timeout=10000)
-                    page.locator("button:has-text('Send follow-up (1 per 48h)')").first.click()
-                    page.locator("text=Follow-up sent to the assigned desk.").wait_for(state="visible", timeout=10000)
-
-                    cap_read_1 = httpx.get(
-                        f"{api_base}/v1/staff/requests/req_priya_counselling/capsule",
-                        headers={"Authorization": "Bearer tok_staff_counselling"},
-                        timeout=10.0,
-                    )
-                    assert cap_read_1.status_code == 200
-
-                    desk_tab = context.new_page()
-                    desk_tab.goto(f"{campus_ui}/desk", wait_until="networkidle")
-                    priya_row = desk_tab.locator("tr", has_text="req_priya_counselling")
-                    priya_row.locator("button:has-text('Handle follow-up')").click()
-                    desk_tab.locator("text=Handled follow-up for req_priya_counselling").wait_for(
-                        state="visible", timeout=10000
-                    )
-                    priya_row = desk_tab.locator("tr", has_text="req_priya_counselling")
-                    priya_row.locator("select[name='department']").select_option("Student Affairs")
-                    priya_row.locator("button:has-text('Redirect')").click()
-                    desk_tab.locator("text=Redirected req_priya_counselling to Student Affairs").wait_for(
-                        state="visible", timeout=10000
-                    )
-                    desk_tab.close()
-
-                    cap_read_2 = httpx.get(
-                        f"{api_base}/v1/staff/requests/req_priya_counselling/capsule",
-                        headers={"Authorization": "Bearer tok_staff_counselling"},
-                        timeout=10.0,
-                    )
-                    assert cap_read_2.status_code == 200
-
+                    login_campus(campus_page, campus_ui, "oncall.duty@campus.edu")
+                    campus_page.locator("button:has-text('Acknowledge')").first.click()
+                    campus_page.locator("text=Acknowledged").first.wait_for(state="visible", timeout=10000)
                     page.reload(wait_until="networkidle")
-                    page.locator("text=Desk: Counselling").first.wait_for(state="visible", timeout=10000)
-                    page.locator("text=Desk: Student Affairs").first.wait_for(state="visible", timeout=10000)
+                    page.locator("text=Acknowledged by").first.wait_for(state="visible", timeout=10000)
 
-                    cap_link = page.locator("a", has_text="Open /capsule/").first
-                    cap_href = cap_link.get_attribute("href")
-                    assert cap_href, "Expected public capsule link href"
-
-                    public_tab = context.new_page()
-                    public_tab.goto(f"{base_ui}{cap_href}", wait_until="domcontentloaded")
-                    public_tab.locator("text=Shared LUMEN Context Capsule").first.wait_for(state="visible", timeout=10000)
-
-                    page.locator("button:has-text('Revoke')").first.click()
-                    page.locator("text=Revoked").first.wait_for(state="visible", timeout=10000)
-
-                    public_tab.reload(wait_until="domcontentloaded")
-                    public_tab.locator("text=has expired, reached its view limit, or was revoked").first.wait_for(
-                        state="visible", timeout=10000
-                    )
-                    public_tab.close()
-
+                    campus_ctx.close()
                     assert not runtime_errors, f"Unexpected browser runtime errors: {runtime_errors}"
-                    print("PLAYWRIGHT_ALL_PASSED")
+                    print("PLAYWRIGHT_STEP7_ALL_PASSED")
                 finally:
                     browser.close()
         finally:

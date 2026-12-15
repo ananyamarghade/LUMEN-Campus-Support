@@ -20,6 +20,20 @@ The evaluation data shares our assumptions about what struggle and strain look l
 | `COMPOUND` | 10/10 | `{"COMPOUND": 10}` |
 | `AMBIGUOUS` | 10/10 | `{"AMBIGUOUS": 10}` |
 
+### Static-Threshold Baseline Comparison (`marks < 40%` or `attendance < 75%`)
+
+| Method | Pattern Recall (`P1/P2/P3/COMPOUND/AMBIGUOUS`) | False Positive Rate (`HEALTHY/INCIDENT`) |
+| --- | --- | --- |
+| LUMEN Personal Baseline + CUSUM | 100.0% (50 cases) | 0.0% (20 cases) |
+| Conventional Static Cutoff (`<40%` marks or `<75%` attendance) | 20.0% (50 cases) | 0.0% (20 cases) |
+
+### No-Action Control Arm (Recovery Check Comparison)
+
+| Arm (n = 20 matched `P1` episodes) | `RECOVERING` Rate | Non-Recovering (`FLAT`/`WORSENING`) |
+| --- | --- | --- |
+| Action Arm (post-action return to personal band) | 100.0% | 0/20 |
+| No-Action Control Arm (sustained post-onset dip) | 0.0% | 20/20 |
+
 ## 2. Wellbeing Engine Evaluation (400 Students, 12 Weeks)
 
 - **Population**: 400 independent students over 12 weeks, missing check-in rates evenly split across `0%`, `10%`, `20%`, `30%`, `40%`, evaluated with tuned CUSUM threshold `H = 3.5`.

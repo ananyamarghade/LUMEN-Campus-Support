@@ -9,17 +9,22 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+import os
 from apps.campus_lms.app import create_campus_lms_app, sign_webhook_payload
 from backend.app.db import SessionLocal, configure_database, get_engine
+from backend.app.env_config import get_webhook_secret
 from backend.app.main import create_app
+from backend.app.wellbeing.db import configure_wellbeing_database, get_wellbeing_engine
 from scripts.seed_lumen import seed_through_campus_lms
 import time
 
 
 def run_evaluation() -> int:
-    with tempfile.TemporaryDirectory() as tmp:
+    os.environ.setdefault("LUMEN_WEBHOOK_SECRET", get_webhook_secret())
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         tmp_path = Path(tmp)
         configure_database(f"sqlite:///{(tmp_path / 'eval_lumen.db').as_posix()}")
+        configure_wellbeing_database(f"sqlite:///{(tmp_path / 'eval_wb.db').as_posix()}")
         campus_app = create_campus_lms_app(db_path=tmp_path / "eval_campus.db")
         campus_client = TestClient(campus_app)
         lumen_app = create_app()
@@ -52,7 +57,7 @@ def run_evaluation() -> int:
 
         ev = campus_app.state.store.record_score("stu_aanya", "CS301-A5", 66.0)
         ts = str(int(time.time()))
-        body_b, sig = sign_webhook_payload(ev, "lumen-campus-webhook-secret-2026", ts, "dlv_eval_aanya")
+        body_b, sig = sign_webhook_payload(ev, get_webhook_secret(), ts, "dlv_eval_aanya")
         wh = lumen_client.post(
             "/v1/webhooks/lms",
             content=body_b,
@@ -90,6 +95,7 @@ def run_evaluation() -> int:
                 indent=2,
             )
         )
+        get_wellbeing_engine().dispose()
         get_engine().dispose()
         return 0
 

@@ -15,11 +15,14 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from backend.app.config_loader import load_engine_config
 from backend.app.db import Base, SessionLocal, configure_database, get_engine
 from backend.app.engine.pipeline import recompute_student_pipeline
+from backend.app.engine.recommendations import evaluate_completed_actions_recovery
+from backend.app.engine.signals import rebuild_student_signals
 from backend.app.integrations.sync_service import ingest_events
 from backend.app.main import create_app
-from backend.app.models import Course, Finding, IntegrationSource, QuestionResponse, Student
+from backend.app.models import ActionItem, Course, Finding, IntegrationSource, QuestionResponse, Student
 from backend.app.wellbeing.config import load_wellbeing_engine_config
 from backend.app.wellbeing.db import (
     WellbeingBase,
@@ -67,6 +70,12 @@ def run_academic_independent_eval() -> dict[str, Any]:
     passed = 0
     total = len(archetypes) * n_per
     determinism_ok = True
+    static_target_total = 0
+    static_target_flagged = 0
+    lumen_target_flagged = 0
+    static_healthy_total = 0
+    static_healthy_flagged = 0
+    lumen_healthy_flagged = 0
 
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         db_url = f"sqlite:///{(Path(tmp) / 'eval_ac_ind.db').as_posix()}"
@@ -120,6 +129,9 @@ def run_academic_independent_eval() -> dict[str, Any]:
                     num_weeks = 2 if arch == "INSUFFICIENT_EVIDENCE" else 8
                     base_score = rng.uniform(0.79, 0.85)
                     onset_week = 5
+                    min_score_seen = 1.0
+                    att_present_by_course: dict[str, int] = {cid: 0 for cid, _, _ in course_specs}
+                    att_total_by_course: dict[str, int] = {cid: 0 for cid, _, _ in course_specs}
 
                     for wk in range(1, num_weeks + 1):
                         wk_dt = SEMESTER_START + timedelta(days=(wk - 1) * 7)
@@ -167,6 +179,12 @@ def run_academic_independent_eval() -> dict[str, Any]:
                             elif arch == "AMBIGUOUS" and c_idx == 0 and wk >= 5:
                                 score_ratio = base_score - 0.14
                                 act_cnt = 10
+
+                            if score_ratio < min_score_seen:
+                                min_score_seen = score_ratio
+                            att_total_by_course[cid] += 1
+                            if att_status == "present":
+                                att_present_by_course[cid] += 1
 
                             sub_dt = due_dt + timedelta(hours=late_h)
                             events.append(
@@ -249,9 +267,29 @@ def run_academic_independent_eval() -> dict[str, Any]:
                     if arch == "HEALTHY" and idx == 0:
                         first_f_state = f.state if f else "NONE"
                         determinism_ok = first_f_state == "HEALTHY"
+
+                    min_att_rate = min(
+                        att_present_by_course[cid] / max(1, att_total_by_course[cid])
+                        for cid, _, _ in course_specs
+                    )
+                    static_flagged = min_score_seen < 0.40 or min_att_rate < 0.75
+                    lumen_flagged = bool(f and f.state in ("CLEAR", "AMBIGUOUS", "COMPOUND"))
+                    if arch in ("P1", "P2", "P3", "COMPOUND", "AMBIGUOUS"):
+                        static_target_total += 1
+                        if static_flagged:
+                            static_target_flagged += 1
+                        if lumen_flagged:
+                            lumen_target_flagged += 1
+                    elif arch in ("HEALTHY", "INCIDENT"):
+                        static_healthy_total += 1
+                        if static_flagged:
+                            static_healthy_flagged += 1
+                        if lumen_flagged:
+                            lumen_healthy_flagged += 1
         finally:
             db.close()
             eng.dispose()
+            get_wellbeing_engine().dispose()
 
     return {
         "total": total,
@@ -260,6 +298,149 @@ def run_academic_independent_eval() -> dict[str, Any]:
         "determinism_ok": determinism_ok,
         "mean_lead_weeks_observed": round(sum(lead_times) / max(1, len(lead_times)), 2),
         "confusion": {k: dict(v) for k, v in confusion.items()},
+        "baseline_comparison": {
+            "target_total": static_target_total,
+            "static_recall": round(static_target_flagged / max(1, static_target_total), 4),
+            "lumen_recall": round(lumen_target_flagged / max(1, static_target_total), 4),
+            "healthy_incident_total": static_healthy_total,
+            "static_false_positive_rate": round(static_healthy_flagged / max(1, static_healthy_total), 4),
+            "lumen_false_positive_rate": round(lumen_healthy_flagged / max(1, static_healthy_total), 4),
+        },
+    }
+
+
+def run_no_action_control_arm() -> dict[str, Any]:
+    rng = random.Random(202)
+    n_pairs = 20
+    action_recovering = 0
+    control_recovering = 0
+    control_flat_or_worsening = 0
+    cfg = load_engine_config()
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        db_url = f"sqlite:///{(Path(tmp) / 'eval_control_arm.db').as_posix()}"
+        wb_url = f"sqlite:///{(Path(tmp) / 'eval_control_arm_wb.db').as_posix()}"
+        configure_wellbeing_database(wb_url)
+        WellbeingBase.metadata.create_all(bind=get_wellbeing_engine())
+        eng = create_engine(db_url, connect_args={"check_same_thread": False})
+        Base.metadata.create_all(bind=eng)
+        LocalSession = sessionmaker(autocommit=False, autoflush=False, bind=eng)
+        db = LocalSession()
+        try:
+            for idx in range(n_pairs):
+                base_score = rng.uniform(0.80, 0.86)
+                for arm in ("action", "control"):
+                    sid = f"arm_{arm}_{idx}"
+                    db.add(Student(id=sid, name=f"Student {sid}", email=f"{sid}@campus.edu", active_token=f"tok_{sid}"))
+                    db.flush()
+                    src_obj = IntegrationSource(
+                        id=f"src_{sid}",
+                        student_id=sid,
+                        provider="eval",
+                        display_name="Eval",
+                        base_url="http://eval",
+                        access_token=f"tok_int_{sid}",
+                        scopes_json="[]",
+                        mapping_override_json="{}",
+                        status="connected",
+                    )
+                    db.add(src_obj)
+                    db.flush()
+                    events: list[tuple[str, dict[str, Any]]] = [
+                        (
+                            "course_enrolled",
+                            {
+                                "student_id": sid,
+                                "course_id": "CS301",
+                                "course_code": "CS301",
+                                "course_name": "Database Systems",
+                                "instructor": "Eval Faculty",
+                                "enrolled_at": "2026-10-01T00:00:00Z",
+                            },
+                        )
+                    ]
+                    for wk in range(1, 9):
+                        wk_dt = SEMESTER_START + timedelta(days=(wk - 1) * 7)
+                        due_dt = wk_dt + timedelta(days=2)
+                        aid = f"{sid}_A{wk}"
+                        if wk <= 4:
+                            sr = base_score + rng.uniform(-0.015, 0.015)
+                        elif wk <= 6:
+                            sr = base_score - 0.16
+                        else:
+                            sr = (base_score + rng.uniform(-0.01, 0.015)) if arm == "action" else (base_score - 0.17 - 0.01 * (wk - 7))
+                        events.append(
+                            (
+                                "assessment_published",
+                                {
+                                    "assessment_id": aid,
+                                    "course_id": "CS301",
+                                    "title": f"Task {wk}",
+                                    "weight_pct": 10.0,
+                                    "max_score": 100.0,
+                                    "published_at": wk_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                    "due_at": due_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                    "topic_tags": [f"week_{wk}"],
+                                },
+                            )
+                        )
+                        events.append(
+                            (
+                                "score_posted",
+                                {
+                                    "submission_id": f"sub_{aid}",
+                                    "student_id": sid,
+                                    "course_id": "CS301",
+                                    "assessment_id": aid,
+                                    "score": round(sr * 100.0, 1),
+                                    "max_score": 100.0,
+                                    "graded_at": (due_dt + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                },
+                            )
+                        )
+                    ingest_events(db, src_obj, events, trigger_type="eval_arm")
+                    series_map = rebuild_student_signals(db, sid)
+                    done_dt = SEMESTER_START + timedelta(days=5 * 7 + 4)
+                    act = ActionItem(
+                        id=f"act_{sid}",
+                        student_id=sid,
+                        finding_id=f"find_{sid}",
+                        action_code="ACT_P1_CONCEPT_REVIEW",
+                        pattern="P1",
+                        route="self",
+                        title="Focused review",
+                        body="Review topics",
+                        why_this_fits="Matches mark dip",
+                        effort_minutes=30,
+                        target_signals_json=json.dumps(["score_ratio"]),
+                        course_id="CS301",
+                        status="done",
+                        is_primary=True,
+                        baseline_dev=2.5,
+                        completed_at=done_dt,
+                    )
+                    db.add(act)
+                    db.commit()
+                    evaluate_completed_actions_recovery(db, sid, series_map, cfg)
+                    db.commit()
+                    refreshed = db.query(ActionItem).filter(ActionItem.id == act.id).first()
+                    if arm == "action" and refreshed and refreshed.recovery_status == "RECOVERING":
+                        action_recovering += 1
+                    elif arm == "control":
+                        if refreshed and refreshed.recovery_status == "RECOVERING":
+                            control_recovering += 1
+                        else:
+                            control_flat_or_worsening += 1
+        finally:
+            db.close()
+            eng.dispose()
+            get_wellbeing_engine().dispose()
+
+    return {
+        "pairs": n_pairs,
+        "action_arm_recovering_rate": round(action_recovering / n_pairs, 4),
+        "control_arm_false_recovering_rate": round(control_recovering / n_pairs, 4),
+        "control_arm_non_recovering_count": control_flat_or_worsening,
     }
 
 
@@ -652,7 +833,7 @@ def run_wellbeing_independent_eval() -> dict[str, Any]:
     }
 
 
-def write_eval_report(ac_res: dict[str, Any], wb_res: dict[str, Any]) -> Path:
+def write_eval_report(ac_res: dict[str, Any], wb_res: dict[str, Any], ctrl_res: dict[str, Any]) -> Path:
     report_path = ROOT_DIR / "eval" / "report.md"
     wb_conf = wb_res["confusion"]
     ac_conf = ac_res["confusion"]
@@ -683,6 +864,7 @@ def write_eval_report(ac_res: dict[str, Any], wb_res: dict[str, Any]) -> Path:
     ab = wb_res["ablation_no_persistence"]
     priv = wb_res["privacy_checks"]
     lead = wb_res["lead_time_weeks"]
+    base_cmp = ac_res["baseline_comparison"]
 
     ac_lines = [
         "| Ground Truth | Matched | Outcomes |",
@@ -705,6 +887,20 @@ def write_eval_report(ac_res: dict[str, Any], wb_res: dict[str, Any]) -> Path:
             f"- **Mean weeks elapsed after detected onset to evaluation cutoff**: {ac_res['mean_lead_weeks_observed']} weeks.",
             "",
             *ac_lines,
+            "",
+            "### Static-Threshold Baseline Comparison (`marks < 40%` or `attendance < 75%`)",
+            "",
+            "| Method | Pattern Recall (`P1/P2/P3/COMPOUND/AMBIGUOUS`) | False Positive Rate (`HEALTHY/INCIDENT`) |",
+            "| --- | --- | --- |",
+            f"| LUMEN Personal Baseline + CUSUM | {round(100.0 * base_cmp['lumen_recall'], 1)}% ({base_cmp['target_total']} cases) | {round(100.0 * base_cmp['lumen_false_positive_rate'], 1)}% ({base_cmp['healthy_incident_total']} cases) |",
+            f"| Conventional Static Cutoff (`<40%` marks or `<75%` attendance) | {round(100.0 * base_cmp['static_recall'], 1)}% ({base_cmp['target_total']} cases) | {round(100.0 * base_cmp['static_false_positive_rate'], 1)}% ({base_cmp['healthy_incident_total']} cases) |",
+            "",
+            "### No-Action Control Arm (Recovery Check Comparison)",
+            "",
+            "| Arm (n = 20 matched `P1` episodes) | `RECOVERING` Rate | Non-Recovering (`FLAT`/`WORSENING`) |",
+            "| --- | --- | --- |",
+            f"| Action Arm (post-action return to personal band) | {round(100.0 * ctrl_res['action_arm_recovering_rate'], 1)}% | {ctrl_res['pairs'] - int(round(ctrl_res['action_arm_recovering_rate'] * ctrl_res['pairs']))}/{ctrl_res['pairs']} |",
+            f"| No-Action Control Arm (sustained post-onset dip) | {round(100.0 * ctrl_res['control_arm_false_recovering_rate'], 1)}% | {ctrl_res['control_arm_non_recovering_count']}/{ctrl_res['pairs']} |",
             "",
             "## 2. Wellbeing Engine Evaluation (400 Students, 12 Weeks)",
             "",
@@ -753,14 +949,18 @@ def write_eval_report(ac_res: dict[str, Any], wb_res: dict[str, Any]) -> Path:
 def run_all_and_write_report() -> dict[str, Any]:
     ac_res = run_academic_independent_eval()
     wb_res = run_wellbeing_independent_eval()
-    report_path = write_eval_report(ac_res, wb_res)
+    ctrl_res = run_no_action_control_arm()
+    report_path = write_eval_report(ac_res, wb_res, ctrl_res)
     assert ac_res["accuracy"] >= 0.90, f"Academic independent eval below 90%: {ac_res}"
     assert wb_res["steady_false_finding_rate"] == 0.0, f"Unexpected steady false finding: {wb_res}"
     assert wb_res["spike_false_finding_rate"] == 0.0, f"Unexpected spike false finding: {wb_res}"
+    assert ctrl_res["action_arm_recovering_rate"] >= 0.90, f"Action arm recovering rate low: {ctrl_res}"
+    assert ctrl_res["control_arm_false_recovering_rate"] == 0.0, f"Control arm false recovering: {ctrl_res}"
     assert all(wb_res["privacy_checks"].values()), f"Privacy check failed: {wb_res['privacy_checks']}"
     return {
         "academic": ac_res,
         "wellbeing": wb_res,
+        "control_arm": ctrl_res,
         "report_path": str(report_path),
     }
 
