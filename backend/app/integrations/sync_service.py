@@ -7,6 +7,7 @@ import httpx
 from sqlalchemy.orm import Session
 
 from backend.app.config_loader import load_mapping_config
+from backend.app.env_config import get_inprocess_campus_client
 from backend.app.integrations.adapters import get_adapter
 from backend.app.integrations.mapper import build_idempotency_key, validate_canonical_event
 from backend.app.models import (
@@ -356,7 +357,10 @@ def run_integration_sync(
     cursors = {c.resource_name: c.cursor_value for c in cursor_rows}
 
     adapter = get_adapter(
-        integration.provider, integration.base_url, integration.access_token, http_client=http_client
+        integration.provider,
+        integration.base_url,
+        integration.access_token,
+        http_client=http_client or get_inprocess_campus_client(),
     )
     try:
         events, new_cursors = adapter.fetch_events(scopes, cursors, mapping_config, override)
@@ -428,8 +432,12 @@ def disconnect_integration(db: Session, integration: IntegrationSource) -> None:
     student_id = integration.student_id
     if integration.provider == "campus_lms" and integration.base_url.startswith("http"):
         try:
-            with httpx.Client(timeout=2.0) as client:
-                client.post(f"{integration.base_url.rstrip('/')}/oauth/revoke", json={"token": integration.access_token})
+            inproc = get_inprocess_campus_client()
+            if inproc is not None:
+                inproc.post("/oauth/revoke", json={"token": integration.access_token})
+            else:
+                with httpx.Client(timeout=2.0) as client:
+                    client.post(f"{integration.base_url.rstrip('/')}/oauth/revoke", json={"token": integration.access_token})
         except Exception:
             pass
 

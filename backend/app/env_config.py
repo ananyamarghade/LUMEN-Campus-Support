@@ -1,11 +1,22 @@
 import os
 import secrets
 from pathlib import Path
+from typing import Any
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 _ENV_LOADED = False
 _EPHEMERAL_WEBHOOK_SECRET = secrets.token_urlsafe(32)
 _EPHEMERAL_SESSION_SECRET = secrets.token_urlsafe(32)
+_INPROCESS_CAMPUS_CLIENT: Any = None
+
+
+def set_inprocess_campus_client(client: Any) -> None:
+    global _INPROCESS_CAMPUS_CLIENT
+    _INPROCESS_CAMPUS_CLIENT = client
+
+
+def get_inprocess_campus_client() -> Any:
+    return _INPROCESS_CAMPUS_CLIENT
 
 
 def load_dotenv_once() -> None:

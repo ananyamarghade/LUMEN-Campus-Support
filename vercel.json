@@ -8,31 +8,6 @@
       "bindings": [
         {
           "type": "service",
-          "service": "campus",
-          "format": "url",
-          "env": "CAMPUS_LMS_URL"
-        },
-        {
-          "type": "service",
-          "service": "frontend",
-          "format": "url",
-          "env": "FRONTEND_URL"
-        }
-      ]
-    },
-    "campus": {
-      "root": ".",
-      "framework": "fastapi",
-      "entrypoint": "api.campus:app",
-      "bindings": [
-        {
-          "type": "service",
-          "service": "app",
-          "format": "url",
-          "env": "LUMEN_API_URL"
-        },
-        {
-          "type": "service",
           "service": "frontend",
           "format": "url",
           "env": "FRONTEND_URL"
@@ -66,59 +41,59 @@
     },
     {
       "source": "/oauth/(.*)",
-      "destination": { "service": "campus" }
+      "destination": { "service": "app" }
     },
     {
       "source": "/api/v1/(.*)",
-      "destination": { "service": "campus" }
+      "destination": { "service": "app" }
     },
     {
       "source": "/console",
-      "destination": { "service": "campus" }
+      "destination": { "service": "app" }
     },
     {
       "source": "/console/(.*)",
-      "destination": { "service": "campus" }
+      "destination": { "service": "app" }
     },
     {
       "source": "/desk",
-      "destination": { "service": "campus" }
+      "destination": { "service": "app" }
     },
     {
       "source": "/desk/(.*)",
-      "destination": { "service": "campus" }
+      "destination": { "service": "app" }
     },
     {
       "source": "/officer",
-      "destination": { "service": "campus" }
+      "destination": { "service": "app" }
     },
     {
       "source": "/officer/(.*)",
-      "destination": { "service": "campus" }
+      "destination": { "service": "app" }
     },
     {
       "source": "/oncall",
-      "destination": { "service": "campus" }
+      "destination": { "service": "app" }
     },
     {
       "source": "/oncall/(.*)",
-      "destination": { "service": "campus" }
+      "destination": { "service": "app" }
     },
     {
       "source": "/admin",
-      "destination": { "service": "campus" }
+      "destination": { "service": "app" }
     },
     {
       "source": "/admin/(.*)",
-      "destination": { "service": "campus" }
+      "destination": { "service": "app" }
     },
     {
       "source": "/login",
-      "destination": { "service": "campus" }
+      "destination": { "service": "app" }
     },
     {
       "source": "/logout",
-      "destination": { "service": "campus" }
+      "destination": { "service": "app" }
     },
     {
       "source": "/(.*)",

@@ -21,6 +21,7 @@ from backend.app.env_config import (
     get_campus_public_url,
     get_cors_origins,
     get_frontend_url,
+    get_inprocess_campus_client,
     get_session_ttl_hours,
     is_cookie_secure,
 )
@@ -449,16 +450,20 @@ def create_app() -> FastAPI:
             token_val = payload.access_token
             granted_scopes = default_scopes
             if payload.code:
-                with httpx.Client(timeout=10.0) as client:
-                    resp = client.post(
-                        f"{get_campus_lms_url()}/oauth/token",
-                        json={"code": payload.code, "grant_type": "authorization_code"},
-                    )
-                    if resp.status_code >= 400:
-                        raise HTTPException(status_code=400, detail="oauth_code_exchange_rejected")
-                    tok_data = resp.json()
-                    token_val = tok_data["access_token"]
-                    granted_scopes = tok_data.get("scopes", default_scopes)
+                inproc = get_inprocess_campus_client()
+                if inproc is not None:
+                    resp = inproc.post("/oauth/token", json={"code": payload.code, "grant_type": "authorization_code"})
+                else:
+                    with httpx.Client(timeout=10.0) as client:
+                        resp = client.post(
+                            f"{get_campus_lms_url()}/oauth/token",
+                            json={"code": payload.code, "grant_type": "authorization_code"},
+                        )
+                if resp.status_code >= 400:
+                    raise HTTPException(status_code=400, detail="oauth_code_exchange_rejected")
+                tok_data = resp.json()
+                token_val = tok_data["access_token"]
+                granted_scopes = tok_data.get("scopes", default_scopes)
             src = IntegrationSource(
                 id=f"int_{secrets.token_hex(6)}",
                 student_id=student.id,
@@ -818,10 +823,14 @@ def create_app() -> FastAPI:
             )
         current_week: int | None = None
         try:
-            with httpx.Client(timeout=1.0) as client:
-                h = client.get(f"{get_campus_lms_url()}/health")
-                if h.status_code == 200:
-                    current_week = h.json().get("current_week")
+            inproc = get_inprocess_campus_client()
+            if inproc is not None:
+                h = inproc.get("/health")
+            else:
+                with httpx.Client(timeout=1.0) as client:
+                    h = client.get(f"{get_campus_lms_url()}/health")
+            if h.status_code == 200:
+                current_week = h.json().get("current_week")
         except Exception:
             current_week = None
         return {
@@ -855,8 +864,15 @@ def create_app() -> FastAPI:
     @app.post("/v1/demo/advance")
     def advance_demo_clock(db: Session = Depends(get_db)) -> dict[str, Any]:
         clock_data: dict[str, Any] = {}
-        in_process_client = None
-        try:
+        in_process_client = get_inprocess_campus_client()
+        if in_process_client is not None:
+            resp = in_process_client.post(
+                "/console/clock",
+                headers={"Accept": "application/json", "Authorization": "Bearer tok_admin_lumen"},
+            )
+            resp.raise_for_status()
+            clock_data = resp.json()
+        else:
             with httpx.Client(timeout=5.0) as client:
                 resp = client.post(
                     f"{get_campus_lms_url()}/console/clock",
@@ -864,20 +880,6 @@ def create_app() -> FastAPI:
                 )
                 resp.raise_for_status()
                 clock_data = resp.json()
-        except Exception:
-            if not os.environ.get("VERCEL"):
-                raise
-            from fastapi.testclient import TestClient
-            from apps.campus_lms.app import create_campus_lms_app
-
-            campus_app = create_campus_lms_app()
-            in_process_client = TestClient(campus_app)
-            resp = in_process_client.post(
-                "http://testserver/console/clock",
-                headers={"Accept": "application/json", "Authorization": "Bearer tok_admin_lumen"},
-            )
-            resp.raise_for_status()
-            clock_data = resp.json()
         sources = (
             db.query(IntegrationSource)
             .filter(IntegrationSource.provider == "campus_lms", IntegrationSource.status == "connected")
@@ -891,7 +893,15 @@ def create_app() -> FastAPI:
     def reset_demo_environment(db: Session = Depends(get_db)) -> dict[str, Any]:
         from scripts.seed_lumen import seed_through_campus_lms
 
-        try:
+        inproc = get_inprocess_campus_client()
+        if inproc is not None:
+            resp = inproc.post(
+                "/console/reset",
+                headers={"Accept": "application/json", "Authorization": "Bearer tok_admin_lumen"},
+            )
+            resp.raise_for_status()
+            seeded = seed_through_campus_lms(db, campus_client=inproc, skip_console_reset=True)
+        else:
             with httpx.Client(timeout=5.0) as client:
                 resp = client.post(
                     f"{get_campus_lms_url()}/console/reset",
@@ -899,14 +909,6 @@ def create_app() -> FastAPI:
                 )
                 resp.raise_for_status()
             seeded = seed_through_campus_lms(db, campus_url=get_campus_lms_url())
-        except Exception:
-            if not os.environ.get("VERCEL"):
-                raise
-            from fastapi.testclient import TestClient
-            from apps.campus_lms.app import create_campus_lms_app
-
-            campus_app = create_campus_lms_app()
-            seeded = seed_through_campus_lms(db, campus_client=TestClient(campus_app))
         wb_db = WellbeingSessionLocal()
         try:
             seed_wellbeing_data(wb_db, academic_db=db)

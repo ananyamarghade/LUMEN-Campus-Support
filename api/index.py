@@ -10,13 +10,21 @@ os.environ.setdefault("COOKIE_SECURE", "true" if os.environ.get("VERCEL") else "
 
 from fastapi.testclient import TestClient
 
-from apps.campus_lms.app import create_campus_lms_app
+from apps.campus_lms.app import create_campus_lms_app, set_inprocess_lumen_client
 from backend.app.db import SessionLocal, init_db
+from backend.app.env_config import set_inprocess_campus_client
 from backend.app.main import app as _lumen_app
 from backend.app.models import Student
 from backend.app.wellbeing.db import WellbeingSessionLocal, init_wellbeing_db
 from backend.app.wellbeing.seed import seed_wellbeing_data
 from scripts.seed_lumen import seed_through_campus_lms
+
+_campus_app = create_campus_lms_app()
+_campus_client = TestClient(_campus_app)
+_lumen_client = TestClient(_lumen_app)
+_campus_app.state.lumen_client = _lumen_client
+set_inprocess_lumen_client(_lumen_client)
+set_inprocess_campus_client(_campus_client)
 
 
 def _ensure_serverless_seed() -> None:
@@ -26,10 +34,9 @@ def _ensure_serverless_seed() -> None:
     wb_db = WellbeingSessionLocal()
     try:
         if db.query(Student).first() is None:
-            campus_app = create_campus_lms_app()
             seeded = seed_through_campus_lms(
                 db,
-                campus_client=TestClient(campus_app),
+                campus_client=_campus_client,
                 skip_console_reset=True,
             )
             if seeded:
@@ -40,4 +47,5 @@ def _ensure_serverless_seed() -> None:
 
 
 _ensure_serverless_seed()
+_lumen_app.mount("/", _campus_app)
 app = _lumen_app

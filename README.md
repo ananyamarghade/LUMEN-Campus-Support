@@ -224,13 +224,12 @@ Before deploying outside a local demo, populate real helpline numbers in `backen
 
 ### Direct Vercel Deployment (Vercel Services)
 
-`vercel.json` configures three Vercel Services inside one project (`app`, `campus`, and `frontend`):
+`vercel.json` configures two coordinated Vercel Services inside one project (`app` and `frontend`):
 
 1. Import **`https://github.com/ananyamarghade/LUMEN-Campus-Support`** into Vercel with Root Directory `.`.
-2. Vercel builds all three services from `vercel.json`:
+2. Vercel builds both services from `vercel.json`:
    - **`frontend`** (`frontend/`, Vite): serves the Student Web App (`/(.*)`).
-   - **`app`** (`.`, FastAPI `api.index:app`): serves `/v1/*`, `/health`, and JSON `/capsule/*`, wired via service bindings to `campus` (`CAMPUS_LMS_URL`) and `frontend` (`FRONTEND_URL`).
-   - **`campus`** (`.`, FastAPI `api.campus:app`): serves `/oauth/*`, `/api/v1/*`, `/console`, `/desk`, `/officer`, `/oncall`, `/admin`, `/login`, and `/logout`, wired via service bindings to `app` (`LUMEN_API_URL`) and `frontend` (`FRONTEND_URL`).
+   - **`app`** (`.`, FastAPI `api.index:app`): serves LUMEN API (`/v1/*`, `/health`, JSON `/capsule/*`) alongside the mounted Campus LMS & Services Portal (`/oauth/*`, `/api/v1/*`, `/console`, `/desk`, `/officer`, `/oncall`, `/admin`, `/login`, `/logout`), bound to `frontend` (`FRONTEND_URL`).
 3. **Zero-Config Cold-Start Demo:** When `VERCEL=1` is present without external DB URLs, SQLite databases and secrets initialize in `/tmp/lumen_data` and auto-seed on cold start *(ephemeral per serverless container)*.
 4. **Persistent Production Config (Recommended):** Set `LUMEN_DATABASE_URL`, `LUMEN_WELLBEING_DB_URL`, `LUMEN_WELLBEING_FERNET_KEY`, `LUMEN_SESSION_SECRET`, `LUMEN_WEBHOOK_SECRET`, and `COOKIE_SECURE=true` in Vercel Environment Variables.
 

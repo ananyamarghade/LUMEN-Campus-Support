@@ -369,9 +369,17 @@ def _as_utc(dt: datetime | None) -> datetime | None:
 
 def _notify_campus_desk(endpoint_path: str, payload: dict[str, Any]) -> None:
     import httpx
-    from backend.app.env_config import get_campus_lms_url, get_webhook_secret
+    from backend.app.env_config import get_campus_lms_url, get_inprocess_campus_client, get_webhook_secret
 
     try:
+        inproc = get_inprocess_campus_client()
+        if inproc is not None:
+            inproc.post(
+                endpoint_path,
+                json=payload,
+                headers={"X-Service-Secret": get_webhook_secret()},
+            )
+            return
         httpx.post(
             f"{get_campus_lms_url()}{endpoint_path}",
             json=payload,

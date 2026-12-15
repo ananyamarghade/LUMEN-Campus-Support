@@ -41,6 +41,13 @@ SCOPE_DESCRIPTIONS = {
     "support_requests:read": "Read Student Services desk request queue and status updates",
 }
 
+_INPROCESS_LUMEN_CLIENT: Any = None
+
+
+def set_inprocess_lumen_client(client: Any) -> None:
+    global _INPROCESS_LUMEN_CLIENT
+    _INPROCESS_LUMEN_CLIENT = client
+
 
 def sign_webhook_payload(payload: dict[str, Any], secret: str, timestamp: str, delivery_id: str) -> tuple[bytes, str]:
     body_bytes = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
@@ -81,10 +88,15 @@ def emit_webhook(
     status_code: int | None = None
     detail = "delivered"
     try:
-        with httpx.Client(timeout=5.0) as client:
-            resp = client.post(target_url, content=body_bytes, headers=headers)
+        if _INPROCESS_LUMEN_CLIENT is not None:
+            resp = _INPROCESS_LUMEN_CLIENT.post("/v1/webhooks/lms", content=body_bytes, headers=headers)
             status_code = resp.status_code
             detail = resp.text[:200] if resp.status_code >= 400 else "delivered"
+        else:
+            with httpx.Client(timeout=5.0) as client:
+                resp = client.post(target_url, content=body_bytes, headers=headers)
+                status_code = resp.status_code
+                detail = resp.text[:200] if resp.status_code >= 400 else "delivered"
     except Exception as exc:
         detail = str(exc)[:200]
     store.log_webhook_delivery(
@@ -177,7 +189,7 @@ def create_campus_lms_app(db_path: Path | None = None) -> FastAPI:
     ) -> tuple[int, Any]:
         tok = store.get_campus_account_token(user["id"]) or ""
         headers = {"Authorization": f"Bearer {tok}"} if tok else {}
-        test_client = getattr(app.state, "lumen_client", None)
+        test_client = getattr(app.state, "lumen_client", None) or _INPROCESS_LUMEN_CLIENT
         try:
             if test_client is not None:
                 resp = test_client.request(method, path, headers=headers, json=json_body)
